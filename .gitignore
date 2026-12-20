@@ -1,0 +1,10 @@
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+.env
+*.jfr
+*.log
+# Personal study notes, never committed
+notlar/

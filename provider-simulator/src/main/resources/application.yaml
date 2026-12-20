@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: provider-simulator
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # Runtime user: no DDL rights. Migrations run as the owner, see spring.flyway.
+    url: ${PROVIDER_DB_URL:jdbc:postgresql://localhost:15433/provider}
+    username: ${PROVIDER_DB_USER:provider_app}
+    password: ${PROVIDER_DB_PASSWORD:provider_app}
+  flyway:
+    user: ${PROVIDER_DB_OWNER:provider_owner}
+    password: ${PROVIDER_DB_OWNER_PASSWORD:provider_owner}
+
+server:
+  port: 18083
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true

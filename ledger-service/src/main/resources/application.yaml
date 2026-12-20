@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: ledger-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # Runtime user: no DDL rights. Migrations run as the owner, see spring.flyway.
+    url: ${LEDGER_DB_URL:jdbc:postgresql://localhost:15433/ledger}
+    username: ${LEDGER_DB_USER:ledger_app}
+    password: ${LEDGER_DB_PASSWORD:ledger_app}
+  flyway:
+    user: ${LEDGER_DB_OWNER:ledger_owner}
+    password: ${LEDGER_DB_OWNER_PASSWORD:ledger_owner}
+
+server:
+  port: 18082
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
