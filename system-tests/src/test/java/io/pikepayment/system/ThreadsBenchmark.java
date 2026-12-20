@@ -9,6 +9,7 @@ import java.util.List;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
@@ -18,8 +19,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Virtual threads against the classic pool of 200 threads, with a provider that needs a second to answer. Nothing but
  * {@code spring.threads.virtual.enabled} differs.
  *
- * <p>Not part of the build. Run it alone: {@code ./mvnw -pl system-tests verify -Dit.test=ThreadsBenchmark}
+ * <p>Skipped unless asked for: a busy machine makes the numbers worthless. Run it alone: {@code ./mvnw -pl system-tests verify -Dit.test=ThreadsBenchmark -Dbenchmark=true}
  */
+@EnabledIfSystemProperty(named = "benchmark", matches = "true")
 class ThreadsBenchmark {
 
     private static final int SECONDS = Integer.getInteger("benchmark.seconds", 30);
