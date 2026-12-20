@@ -53,7 +53,7 @@ All numbers come from one MacBook Pro M1 Pro (16 GB), with PostgreSQL in Docker 
 | What | Result | Details |
 |---|---|---|
 | Network to the provider cut three times while 400 payments arrive, once together with a crash of the service | 0 cards authorized twice; our 270 authorizations equal the provider's 270; 140 payments resolved by asking the provider | [NetworkCutIT](system-tests/src/test/java/io/pikepayment/system/NetworkCutIT.java) |
-| Services killed with SIGKILL during 400 payments, provider losing answers (earlier version, without RabbitMQ) | 0 duplicate captures; provider and our books agree on all 327 captures | [CrashIT](system-tests/src/test/java/io/pikepayment/system/CrashIT.java) |
+| Chaos during 400 payments and 100 refunds: payment service killed three times and ledger three times with SIGKILL, RabbitMQ restarted, network to the provider and to the broker cut, while the provider loses and duplicates answers | 0 customers charged twice, 0 refunded twice, 0 payments left open; provider and ledger agree on all 242 captures and 96 refunds; ledger balanced. One payment ended in manual review, cause not yet investigated | [CrashIT](system-tests/src/test/java/io/pikepayment/system/CrashIT.java) |
 | Hot account: one balance row against 16 | 733 → 2,786 captures per second, p99 214 → 45 ms | [ADR 0003](docs/adr/0003-balance-slots.md) |
 | Virtual threads against 200 platform threads, provider answering after 1 s, 400 requests per second | median 11.5 s → 1.05 s, 0 failed requests in both | [ADR 0012](docs/adr/0012-virtual-threads.md) |
 | Reconciliation of a settlement file with 1,000,000 lines | 14.6 s; killed at line 215,000, the restart loads only the rest; all 21 planted differences found | [ADR 0011](docs/adr/0011-reconciliation.md) |
@@ -62,9 +62,8 @@ All numbers come from one MacBook Pro M1 Pro (16 GB), with PostgreSQL in Docker 
 
 ### Not yet shown
 
-Stated plainly, because a claim without a run is not evidence:
+Stated plainly, because a claim without a run is not evidence. The chaos test above ran once.
 
-- **The tests that need a real RabbitMQ** ([BrokerIT](ledger-service/src/test/java/io/pikepayment/ledger/messaging/BrokerIT.java) and the current [CrashIT](system-tests/src/test/java/io/pikepayment/system/CrashIT.java), which also restarts the broker and cuts its network) have not run on the development machine yet. CI runs them.
 - **Kubernetes**: the [Helm chart and kind scripts](deploy) are written, including a script that replaces all pods under load and fails on a single lost request. They have not run on a cluster yet, so there is no number for lost requests.
 - **Load test of the whole flow** with Gatling: the scenario exists, the measurement of the full saga does not.
 

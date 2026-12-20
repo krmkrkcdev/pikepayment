@@ -41,14 +41,13 @@ Bütün sayılar tek bir MacBook Pro M1 Pro'da (16 GB) ölçüldü. PostgreSQL D
 | Ne | Sonuç |
 |---|---|
 | 400 ödeme gelirken sağlayıcıya giden ağ üç kez kesildi, bir keresinde servis de çöktü | Çift provizyon 0; bizim 270 provizyonumuz sağlayıcının 270'ine eşit; 140 ödeme sağlayıcıya sorularak çözüldü |
-| 400 ödeme sırasında servisler SIGKILL ile öldürüldü (RabbitMQ'suz önceki sürüm) | Çift çekim 0; 327 çekimin hepsinde iki taraf aynı |
+| 400 ödeme ve 100 iade sırasında servisler SIGKILL ile 6 kez öldürüldü, RabbitMQ yeniden başlatıldı, sağlayıcıya ve broker'a giden ağ kesildi; sağlayıcı da cevap kaybediyor ve çift cevap veriyordu | Çift çekim 0, çift iade 0, açıkta kalan ödeme 0; 242 çekimin ve 96 iadenin hepsinde sağlayıcı ile defter aynı, defter dengede. 1 ödeme elle incelemeye düştü, nedeni henüz araştırılmadı |
 | Sıcak hesap: tek bakiye satırı yerine 16 | Saniyede 733 → 2.786 çekim, p99 214 → 45 ms |
 | Sanal thread ve 200 klasik thread, sağlayıcı 1 sn'de cevap veriyor, saniyede 400 istek | Medyan 11,5 sn → 1,05 sn, ikisinde de 0 hatalı istek |
 | 1.000.000 satırlık mutabakat dosyası | 14,6 sn; 215.000. satırda öldürülünce yalnızca kalanı yükledi; gizlenen 21 farkın hepsi bulundu |
 | Alan kurallarının mutasyon testi (PIT) | 29/29 ve 49/51 mutant öldürüldü |
 
 ### Henüz gösterilmeyenler
-- **Gerçek RabbitMQ isteyen testler** (BrokerIT ve broker'ı yeniden başlatıp ağını da kesen güncel CrashIT) geliştirme makinesinde henüz koşmadı; CI koşturuyor.
 - **Kubernetes:** Helm chart'ı ve kind betikleri yazıldı ama bir kümede henüz çalıştırılmadı. Bu yüzden kaybolan istek sayısı yok.
 - **Bütün akışın yük testi:** Gatling senaryosu var, tam saga ölçümü yok.
 
