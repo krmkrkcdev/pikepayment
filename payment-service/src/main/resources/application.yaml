@@ -26,3 +26,20 @@ management:
     health:
       probes:
         enabled: true
+
+payment:
+  admin-token: ${ADMIN_TOKEN:dev-admin-token}
+  provider:
+    base-url: ${PROVIDER_URL:http://localhost:18083}
+    callback-secret: ${PROVIDER_CALLBACK_SECRET:dev-callback-secret}
+    connect-timeout: 500ms
+    read-timeout: 2s
+    # The provider promises not to process a request after this time. This is what makes
+    # "not found" a final answer at some point; see ADR 0004.
+    request-validity: 10s
+    clock-margin: 5s
+  recovery:
+    poll-interval: 500ms
+    first-check: 1s
+    max-check-interval: 1m
+    give-up-after: 24h
