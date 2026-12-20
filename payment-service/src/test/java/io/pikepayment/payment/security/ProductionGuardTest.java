@@ -21,6 +21,16 @@ class ProductionGuardTest {
     }
 
     @Test
+    void thePasswordOfTheOwnerIsOnlyNeededByAServiceThatMigrates() {
+        environment.setActiveProfiles("prod");
+        environment.setProperty("payment.admin-token", "a-real-secret");
+        environment.setProperty("spring.flyway.password", "payments_owner");
+        assertThatThrownBy(() -> new ProductionGuard().postProcessEnvironment(environment, null)).hasMessageContaining("spring.flyway.password");
+        environment.setProperty("spring.flyway.enabled", "false");
+        assertThatCode(() -> new ProductionGuard().postProcessEnvironment(environment, null)).doesNotThrowAnyException();
+    }
+
+    @Test
     void otherProfilesMayUseThem() {
         assertThatCode(() -> new ProductionGuard().postProcessEnvironment(environment, null)).doesNotThrowAnyException();
     }

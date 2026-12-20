@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
@@ -27,10 +28,13 @@ class LedgerCallIT {
             postgres.start();
             String database = "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getMappedPort(5432) + "/";
             int grpcPort = ServiceProcess.freePort();
+            // As in the cluster: the owner migrates in a step of its own, and the service runs without the owner's password.
+            ServiceProcess.migrate("ledger-service", Map.of("LEDGER_DB_URL", database + "ledger", "LEDGER_DB_OWNER", "ledger_owner",
+                    "LEDGER_DB_OWNER_PASSWORD", "ledger_owner"));
             String noBroker = "--spring.rabbitmq.port=" + ServiceProcess.freePort();
             String[] tracing = {"--OTLP_EXPORT=true", "--OTLP_ENDPOINT=" + collector.address()};
             try (ServiceProcess ledger = new ServiceProcess("ledger-service", ServiceProcess.freePort(), noBroker,
-                         "--spring.datasource.url=" + database + "ledger", "--spring.grpc.server.port=" + grpcPort, tracing[0], tracing[1]);
+                         "--spring.datasource.url=" + database + "ledger", "--spring.flyway.enabled=false", "--LEDGER_DB_OWNER_PASSWORD=unknown", "--spring.grpc.server.port=" + grpcPort, tracing[0], tracing[1]);
                  ServiceProcess payment = new ServiceProcess("payment-service", ServiceProcess.freePort(), noBroker,
                          "--spring.datasource.url=" + database + "payments", "--payment.ledger.target=static://localhost:" + grpcPort, tracing[0], tracing[1])) {
                 ledger.start();
