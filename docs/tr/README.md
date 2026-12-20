@@ -1,6 +1,6 @@
 # Türkçe rehber
 
-Her bölüm tek bir soruyu cevaplar ve önce resmi gösterir. Sırayla okunabilir.
+Projenin genel resmi için [README.tr.md](../../README.tr.md). Her bölüm tek bir soruyu cevaplar ve önce resmi gösterir. Sırayla okunabilir.
 
 | Bölüm | Soru |
 |---|---|

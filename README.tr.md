@@ -1,0 +1,69 @@
+# PikePayment
+
+[English](README.md)
+
+Java ile hataya dayanıklı ödeme altyapısı. Tek bir iddia var ve her şey ona hizmet ediyor:
+
+> Servisler çökse, mesajlar iki kez gelse, ödeme sağlayıcısı cevap vermese bile para kaybolmaz ve kimseden iki kez çekilmez.
+
+**Bu, sentetik veriyle çalışan bir gösterim projesidir.** Hiçbir bankaya ya da ödeme sağlayıcısına bağlı değildir, gerçek kart verisi verilmemelidir ve PCI DSS uyumu iddia etmez.
+
+## Mimari
+
+```mermaid
+flowchart LR
+    M([Mağaza]) -->|REST, idempotency anahtarı| P
+    subgraph P[payment-service]
+        SM[durum makinesi] --- PO[(ödeme veritabanı<br/>outbox, inbox)]
+    end
+    P -->|HTTP, istek 10 sn geçerli| S[provider-simulator<br/>bilerek hata yapar]
+    S -.->|geç gelen sonuç| P
+    P <-->|RabbitMQ: komut ve olaylar| L
+    P -->|gRPC: iade ayırma, bakiye, ödeme| L
+    subgraph L[ledger-service]
+        DE[çift taraflı defter] --- LO[(defter veritabanı<br/>yalnızca INSERT ve SELECT)]
+        RJ[mutabakat işi]
+    end
+    S -.->|günlük mutabakat dosyası| RJ
+    P -->|imzalı webhook| M
+```
+
+| Servis | Sorumluluğu |
+|---|---|
+| `payment-service` | Dış API, ödeme ve iade durum makineleri, sağlayıcı çağrıları, webhook'lar |
+| `ledger-service` | Paranın tek kaydı. Dengeli kayıtlar, PostgreSQL tarafından zorlanır. Mutabakat |
+| `provider-simulator` | Dış dünyanın yerine geçer: isteği ve cevabı kaybeder, geç ya da iki kez cevap verir, kendi defterini tutar |
+
+## Kanıtlar
+
+Bütün sayılar tek bir MacBook Pro M1 Pro'da (16 GB) ölçüldü. PostgreSQL Docker'da, yük üreten program aynı makinedeydi ve başka bir projenin neredeyse boşta 7 container'ı açıktı. Sayılar sunucu kapasitesi değil, aynı koşullarda iki seçeneğin farkıdır.
+
+| Ne | Sonuç |
+|---|---|
+| 400 ödeme gelirken sağlayıcıya giden ağ üç kez kesildi, bir keresinde servis de çöktü | Çift provizyon 0; bizim 270 provizyonumuz sağlayıcının 270'ine eşit; 140 ödeme sağlayıcıya sorularak çözüldü |
+| 400 ödeme sırasında servisler SIGKILL ile öldürüldü (RabbitMQ'suz önceki sürüm) | Çift çekim 0; 327 çekimin hepsinde iki taraf aynı |
+| Sıcak hesap: tek bakiye satırı yerine 16 | Saniyede 733 → 2.786 çekim, p99 214 → 45 ms |
+| Sanal thread ve 200 klasik thread, sağlayıcı 1 sn'de cevap veriyor, saniyede 400 istek | Medyan 11,5 sn → 1,05 sn, ikisinde de 0 hatalı istek |
+| 1.000.000 satırlık mutabakat dosyası | 14,6 sn; 215.000. satırda öldürülünce yalnızca kalanı yükledi; gizlenen 21 farkın hepsi bulundu |
+| Alan kurallarının mutasyon testi (PIT) | 29/29 ve 49/51 mutant öldürüldü |
+
+### Henüz gösterilmeyenler
+- **Gerçek RabbitMQ isteyen testler** (BrokerIT ve broker'ı yeniden başlatıp ağını da kesen güncel CrashIT) geliştirme makinesinde henüz koşmadı; CI koşturuyor.
+- **Kubernetes:** Helm chart'ı ve kind betikleri yazıldı ama bir kümede henüz çalıştırılmadı. Bu yüzden kaybolan istek sayısı yok.
+- **Bütün akışın yük testi:** Gatling senaryosu var, tam saga ölçümü yok.
+
+## Çalıştırma
+
+Docker ve JDK 21 gerekir.
+
+```bash
+./mvnw verify
+```
+
+```bash
+./demo.sh
+```
+
+## Dokümantasyon
+- [Mimari kararlar](docs/adr) (İngilizce)
+- [Görsellerle Türkçe rehber](docs/tr/README.md): kullanılan her teknoloji, nasıl çalıştığı ve neden seçildiği
