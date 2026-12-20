@@ -33,6 +33,7 @@ class CommissionTest {
     void aRefundMustFit() {
         assertThat(Commission.returnedWith(100, 100, 5, 0, 0)).isEqualTo(5);
         assertThatThrownBy(() -> Commission.returnedWith(101, 100, 5, 0, 0)).hasMessageContaining("does not fit");
+        assertThatThrownBy(() -> Commission.returnedWith(61, 100, 5, 40, 2)).hasMessageContaining("does not fit into 60");
         assertThatThrownBy(() -> Commission.returnedWith(0, 100, 5, 0, 0)).hasMessageContaining("does not fit");
     }
 

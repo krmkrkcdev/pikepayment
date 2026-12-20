@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                     which every transaction on the account has to lock.
  */
 @ConfigurationProperties("ledger")
-public record LedgerProperties(@DefaultValue("1") int balanceSlots) {
+public record LedgerProperties(@DefaultValue("16") int balanceSlots) {
 
     public LedgerProperties {
         if (balanceSlots < 1 || balanceSlots > 256) {

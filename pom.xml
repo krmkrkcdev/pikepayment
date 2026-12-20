@@ -29,6 +29,7 @@
 
     <properties>
         <java.version>21</java.version>
+        <gatling.version>3.17.0</gatling.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
@@ -99,7 +100,13 @@
                                     <param>io.pikepayment.*.domain.*Test</param>
                                 </targetTests>
                                 <threads>4</threads>
+                                <!-- contracts has no domain package -->
+                                <failWhenNoMutations>false</failWhenNoMutations>
                                 <timestampedReports>false</timestampedReports>
+                                <outputFormats>
+                                    <param>HTML</param>
+                                    <param>XML</param>
+                                </outputFormats>
                             </configuration>
                         </plugin>
                     </plugins>
