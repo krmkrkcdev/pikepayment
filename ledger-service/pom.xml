@@ -15,6 +15,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-grpc-server</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.pikepayment</groupId>
             <artifactId>contracts</artifactId>
             <version>${project.version}</version>

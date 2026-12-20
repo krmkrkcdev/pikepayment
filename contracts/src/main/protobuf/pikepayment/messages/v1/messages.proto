@@ -13,7 +13,22 @@ message ExecuteOperation {
   string operation_id = 1;
 }
 
-// payment-service to ledger-service: the provider has captured a payment.
+// payment-service to itself: try to deliver a webhook. The attempt number makes a repeated command harmless.
+message DeliverWebhook {
+  string event_id = 1;
+  int32 attempt = 2;
+}
+
+// Everything that payment-service may ask ledger-service to book. One queue, one envelope.
+message LedgerCommand {
+  oneof command {
+    PostCapture post_capture = 1;
+    PostRefund post_refund = 2;
+    ReleaseRefund release_refund = 3;
+  }
+}
+
+// The provider has captured a payment.
 message PostCapture {
   string operation_id = 1;
   string payment_id = 2;
@@ -23,8 +38,39 @@ message PostCapture {
   int64 commission = 6;
 }
 
-// ledger-service to whoever is interested: a capture is in the books.
+// The provider has sent money back to the customer.
+message PostRefund {
+  string refund_id = 1;
+  string payment_id = 2;
+  string merchant_id = 3;
+  string currency = 4;
+  int64 amount = 5;
+  int64 commission = 6;
+}
+
+// The provider refused a refund: give the reserved money back to the merchant.
+message ReleaseRefund {
+  string refund_id = 1;
+  string payment_id = 2;
+  string merchant_id = 3;
+  string currency = 4;
+  int64 reserved = 5;
+}
+
+// What ledger-service reports back.
+message LedgerEvent {
+  oneof event {
+    CapturePosted capture_posted = 1;
+    RefundPosted refund_posted = 2;
+  }
+}
+
 message CapturePosted {
   string operation_id = 1;
+  string payment_id = 2;
+}
+
+message RefundPosted {
+  string refund_id = 1;
   string payment_id = 2;
 }

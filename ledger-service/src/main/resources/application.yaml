@@ -26,6 +26,11 @@ spring:
         concurrency: 4
         # Queues are declared on the first connection; a broker that is down must not stop the service.
         missing-queues-fatal: false
+  grpc:
+    server:
+      port: ${LEDGER_GRPC_PORT:18090}
+      shutdown:
+        grace-period: 20s
   flyway:
     user: ${LEDGER_DB_OWNER:ledger_owner}
     password: ${LEDGER_DB_OWNER_PASSWORD:ledger_owner}
