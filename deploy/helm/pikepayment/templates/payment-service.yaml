@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+spec:
+  replicas: {{ .Values.payment.replicas }}
+  selector:
+    matchLabels: {app: payment-service}
+  strategy:
+    # A new pod must be ready before an old one goes.
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: payment-service}
+    spec:
+      # preStop (8 s) + finishing the work in progress (20 s) + reserve
+      terminationGracePeriodSeconds: 40
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: payment-service}
+      initContainers:
+        # Only this step knows the password of the owner of the tables. Parallel pods wait for each other's lock.
+        - name: migrate
+          image: "{{ .Values.image.registry }}/payment-service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrate]
+          env:
+            - name: PAYMENTS_DB_URL
+              value: jdbc:postgresql://{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/payments
+            - name: PAYMENTS_DB_OWNER
+              value: payments_owner
+            - name: PAYMENTS_DB_OWNER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: payments-owner-password}}
+          securityContext: {{- include "pikepayment.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: payment-service
+          image: "{{ .Values.image.registry }}/payment-service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            {{- include "pikepayment.env" . | nindent 12 }}
+            - name: SPRING_FLYWAY_ENABLED
+              value: "false"
+            - name: PAYMENTS_DB_URL
+              value: jdbc:postgresql://{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/payments
+            - name: PAYMENTS_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: payments-app-password}}
+            - name: ADMIN_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: admin-token}}
+            - name: PROVIDER_CALLBACK_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: provider-callback-secret}}
+            - name: WEBHOOK_ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: webhook-encryption-key}}
+            - name: PROVIDER_URL
+              value: {{ .Values.providerUrl | quote }}
+            - name: LEDGER_TARGET
+              # The service is headless, so DNS names every ledger pod and the client takes turns.
+              value: dns:///ledger-service:9090
+          {{- include "pikepayment.lifecycle" . | nindent 10 }}
+          securityContext: {{- include "pikepayment.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+spec:
+  selector: {app: payment-service}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payment-service
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: payment-service}

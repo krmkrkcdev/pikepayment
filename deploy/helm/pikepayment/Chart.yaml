@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pikepayment
+description: The three PikePayment services. PostgreSQL and RabbitMQ are expected to exist.
+type: application
+version: 0.1.0
+appVersion: 0.1.0

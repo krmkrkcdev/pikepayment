@@ -1,0 +1,8 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: pikepayment
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # The payment API on http://localhost:18080, through the node port in infra.yaml.
+      - {containerPort: 30080, hostPort: 18080, listenAddress: 127.0.0.1}
