@@ -9,6 +9,7 @@ import io.pikepayment.ledger.domain.ReferenceConflictException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -50,9 +51,10 @@ public class Ledger {
         UUID reverses = entry.reverses() == null ? null : idOf(entry.reverses());
         // If another transaction is inserting the same reference, this statement waits for its outcome.
         int inserted = jdbc.update("""
-                INSERT INTO journal_entry (id, reference, kind, payment_id, reverses, content_hash)
-                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING""",
-                entryId, entry.reference(), entry.kind().name(), entry.paymentId(), reverses, hash);
+                INSERT INTO journal_entry (id, reference, kind, payment_id, reverses, content_hash, processed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING""",
+                entryId, entry.reference(), entry.kind().name(), entry.paymentId(), reverses, hash,
+                entry.processedAt() == null ? null : entry.processedAt().atOffset(ZoneOffset.UTC));
         if (inserted == 0) {
             byte[] booked = jdbc.queryForObject("SELECT content_hash FROM journal_entry WHERE reference = ?",
                     byte[].class, entry.reference());

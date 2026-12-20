@@ -2,7 +2,10 @@ package io.pikepayment.simulator;
 
 import io.pikepayment.simulator.ProviderBooks.Request;
 import io.pikepayment.simulator.ProviderBooks.Result;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,6 +80,12 @@ public class ProviderController {
     @GetMapping("/admin/audit")
     public ProviderBooks.Audit audit() {
         return books.audit();
+    }
+
+    @GetMapping(path = "/admin/settlements/{day}", produces = "text/csv")
+    public void settlement(@PathVariable LocalDate day, HttpServletResponse response) throws IOException {
+        response.setContentType("text/csv");
+        books.writeSettlement(day, response.getWriter());
     }
 
     private static ResponseEntity<Result> answer(Optional<Result> result) {

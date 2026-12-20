@@ -135,7 +135,7 @@ public class Operations {
             outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, LedgerCommand.newBuilder().setPostCapture(PostCapture.newBuilder()
                     .setOperationId(operation.id().toString()).setPaymentId(payment.id().toString())
                     .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
-                    .setAmount(payment.amount()).setCommission(payment.commission())).build());
+                    .setAmount(payment.amount()).setCommission(payment.commission()).setProcessedAt(processedAt(outcome))).build());
         }
         if (decision.plan() != null) {
             int attempt = decision.plan() == operation.type() ? operation.attempt() + 1 : 1;
@@ -158,7 +158,7 @@ public class Operations {
             outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, LedgerCommand.newBuilder().setPostRefund(PostRefund.newBuilder()
                     .setRefundId(refund.id().toString()).setPaymentId(payment.id().toString())
                     .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
-                    .setAmount(refund.amount()).setCommission(refund.commissionReturned())).build());
+                    .setAmount(refund.amount()).setCommission(refund.commissionReturned()).setProcessedAt(processedAt(outcome))).build());
         }
         if (decision.next() == RefundStatus.FAILED) {
             announcements.refund(payment, refunds.find(refund.id()).orElseThrow());
@@ -170,6 +170,10 @@ public class Operations {
                         .setReserved(refund.merchantShare())).build());
             }
         }
+    }
+
+    private static long processedAt(Outcome outcome) {
+        return ((Outcome.Approved) outcome).processedAt().toEpochMilli();
     }
 
     /** Must run in the transaction that holds the lock on the payment. */

@@ -36,6 +36,8 @@ message PostCapture {
   string currency = 4;
   int64 amount = 5;
   int64 commission = 6;
+  // When the provider did it, by its own clock. Milliseconds since 1970.
+  int64 processed_at = 7;
 }
 
 // The provider has sent money back to the customer.
@@ -46,6 +48,7 @@ message PostRefund {
   string currency = 4;
   int64 amount = 5;
   int64 commission = 6;
+  int64 processed_at = 7;
 }
 
 // The provider refused a refund: give the reserved money back to the merchant.

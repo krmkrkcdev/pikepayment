@@ -9,6 +9,10 @@ spring:
     url: ${LEDGER_DB_URL:jdbc:postgresql://localhost:15433/ledger}
     username: ${LEDGER_DB_USER:ledger_app}
     password: ${LEDGER_DB_PASSWORD:ledger_app}
+    hikari:
+      data-source-properties:
+        # Sends a batch of inserts as one statement with many rows.
+        reWriteBatchedInserts: true
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:15673}
@@ -31,6 +35,11 @@ spring:
       port: ${LEDGER_GRPC_PORT:18090}
       shutdown:
         grace-period: 20s
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: never
   flyway:
     user: ${LEDGER_DB_OWNER:ledger_owner}
     password: ${LEDGER_DB_OWNER_PASSWORD:ledger_owner}
@@ -48,6 +57,10 @@ management:
     health:
       probes:
         enabled: true
+
+reconciliation:
+  directory: ${SETTLEMENT_DIRECTORY:settlements}
+  interval: 5m
 
 messaging:
   relay-interval: 100ms
