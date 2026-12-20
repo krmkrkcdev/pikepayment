@@ -4,7 +4,9 @@ package io.pikepayment.payment.domain;
 public enum OperationType {
     AUTHORIZE(PaymentStatus.AUTHORIZING, PaymentStatus.AUTHORIZATION_UNKNOWN),
     CAPTURE(PaymentStatus.CAPTURING, PaymentStatus.CAPTURE_UNKNOWN),
-    VOID(PaymentStatus.VOIDING, PaymentStatus.VOID_UNKNOWN);
+    VOID(PaymentStatus.VOIDING, PaymentStatus.VOID_UNKNOWN),
+    /** Belongs to a refund, which has its own states: see {@link RefundFlow}. The payment stays as it is. */
+    REFUND(null, null);
 
     private final PaymentStatus running;
     private final PaymentStatus unknown;

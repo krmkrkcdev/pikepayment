@@ -1,5 +1,6 @@
 package io.pikepayment.payment.messaging;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -32,7 +33,7 @@ public class OutboxRelay {
     private static final int BATCH = 200;
     private static final long CONFIRM_TIMEOUT_SECONDS = 5;
 
-    private record Row(long seq, UUID id, String exchange, String routingKey, byte[] payload) {
+    private record Row(long seq, UUID id, String exchange, String routingKey, byte[] payload, OffsetDateTime deliverAt) {
     }
 
     private record Sent(Row row, CorrelationData confirm) {
@@ -62,8 +63,9 @@ public class OutboxRelay {
     /** Returns the number of confirmed messages. */
     private int relayBatch() {
         List<Row> rows = jdbc.query("""
-                SELECT seq, id, exchange, routing_key, payload FROM outbox ORDER BY seq LIMIT ? FOR UPDATE SKIP LOCKED""",
-                (rs, n) -> new Row(rs.getLong(1), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getBytes(5)), BATCH);
+                SELECT seq, id, exchange, routing_key, payload, deliver_at FROM outbox ORDER BY seq LIMIT ? FOR UPDATE SKIP LOCKED""",
+                (rs, n) -> new Row(rs.getLong(1), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getBytes(5),
+                        rs.getObject(6, OffsetDateTime.class)), BATCH);
         // Send everything first and wait afterwards: one round trip for the batch, not one per message.
         List<Sent> sent = new ArrayList<>(rows.size());
         for (Row row : rows) {
@@ -77,8 +79,13 @@ public class OutboxRelay {
     }
 
     private static Message toMessage(Row row) {
-        return MessageBuilder.withBody(row.payload()).setMessageId(row.id().toString())
-                .setContentType("application/x-protobuf").setDeliveryMode(MessageDeliveryMode.PERSISTENT).build();
+        MessageBuilder message = MessageBuilder.withBody(row.payload());
+        message.setMessageId(row.id().toString()).setContentType("application/x-protobuf").setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        if (row.deliverAt() != null) {
+            // Quorum queues hold such a message back until this time (RabbitMQ 4.4+).
+            message.setHeader("x-opt-delivery-time", row.deliverAt().toInstant().toEpochMilli());
+        }
+        return message.build();
     }
 
     /** A confirm alone is not enough: the broker also confirms a message that it could not route and returned. */

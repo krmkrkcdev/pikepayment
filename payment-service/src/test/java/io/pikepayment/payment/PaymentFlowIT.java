@@ -7,21 +7,15 @@ import static io.pikepayment.payment.domain.PaymentStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pikepayment.contracts.messages.v1.CapturePosted;
+import io.pikepayment.contracts.messages.v1.LedgerCommand;
+import io.pikepayment.contracts.messages.v1.LedgerEvent;
 import io.pikepayment.contracts.messages.v1.PostCapture;
-import io.pikepayment.payment.domain.OperationType;
 import io.pikepayment.payment.domain.Outcome;
-import io.pikepayment.payment.domain.PaymentStatus;
-import io.pikepayment.payment.messaging.SagaMessages;
 import io.pikepayment.payment.store.Operation;
-import io.pikepayment.payment.store.PaymentStore;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -30,118 +24,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.MountableFile;
-import tools.jackson.databind.json.JsonMapper;
 
-/** Recovery is called by hand and time is moved by hand, so every interleaving here is exact. */
-@SpringBootTest(properties = {"payment.recovery.enabled=false", "messaging.relay-enabled=false",
-        "spring.rabbitmq.listener.simple.auto-startup=false"})
-@AutoConfigureMockMvc
-@Import(PaymentFlowIT.Fakes.class)
-class PaymentFlowIT {
-
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
-            .withUsername("postgres").withDatabaseName("postgres")
-            .withCopyFileToContainer(MountableFile.forHostPath("../infra/postgres/init.sql"), "/docker-entrypoint-initdb.d/init.sql");
-
-    static {
-        POSTGRES.start();
-    }
-
-    @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url",
-                () -> "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getMappedPort(5432) + "/payments");
-    }
-
-    static class MutableClock extends Clock {
-        private volatile Instant now = Instant.now();
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-    }
-
-    @TestConfiguration
-    static class Fakes {
-        @Bean
-        @Primary
-        MutableClock testClock() {
-            return new MutableClock();
-        }
-
-        @Bean
-        @Primary
-        ScriptedProvider scriptedProvider() {
-            return new ScriptedProvider();
-        }
-    }
-
-    @Autowired
-    MockMvc mockMvc;
-    @Autowired
-    JsonMapper json;
-    @Autowired
-    ScriptedProvider provider;
-    @Autowired
-    MutableClock clock;
-    @Autowired
-    Recovery recovery;
-    @Autowired
-    Operations operations;
-    @Autowired
-    PaymentStore store;
-    @Autowired
-    SagaMessages saga;
-    @Autowired
-    JdbcTemplate jdbc;
-
-    private MockMvcTester http;
-    private String apiKey;
-
-    @BeforeEach
-    void newMerchant() {
-        provider.reset();
-        while (deliverMessages() > 0) {
-            // The tests share one database: finish what the previous test has left behind.
-        }
-        jdbc.update("DELETE FROM outbox");
-        provider.reset();
-        http = MockMvcTester.create(mockMvc);
-        apiKey = createMerchant();
-    }
+class PaymentFlowIT extends PaymentTest {
 
     // --- the normal path
 
@@ -407,15 +294,18 @@ class PaymentFlowIT {
         deliverMessages();
         List<byte[]> toLedger = jdbc.query("SELECT payload FROM outbox WHERE routing_key = 'ledger.commands'", (rs, n) -> rs.getBytes(1));
         assertThat(toLedger).hasSize(1);
-        PostCapture command = PostCapture.parseFrom(toLedger.getFirst());
+        PostCapture command = LedgerCommand.parseFrom(toLedger.getFirst()).getPostCapture();
         assertThat(command.getPaymentId()).isEqualTo(id.toString());
         assertThat(command.getAmount()).isEqualTo(10_000);
         assertThat(command.getCommission()).isEqualTo(275);
 
-        byte[] answer = CapturePosted.newBuilder().setPaymentId(id.toString()).setOperationId(command.getOperationId()).build().toByteArray();
+        byte[] answer = LedgerEvent.newBuilder().setCapturePosted(
+                CapturePosted.newBuilder().setPaymentId(id.toString()).setOperationId(command.getOperationId())).build().toByteArray();
         UUID messageId = UUID.randomUUID();
-        saga.capturePosted(messageId, answer);
-        saga.capturePosted(messageId, answer);
+        saga.ledgerReported(messageId, answer);
+        saga.ledgerReported(messageId, answer);
+        // The same answer in a new message, as after a repeated command.
+        saga.ledgerReported(UUID.randomUUID(), answer);
         assertThat(status(id)).isEqualTo(COMPLETED);
     }
 
@@ -433,58 +323,6 @@ class PaymentFlowIT {
     }
 
     // --- helpers
-
-    /** Plays the broker: hands every command in the outbox to its consumer. */
-    private int deliverMessages() {
-        List<Map.Entry<Long, byte[]>> commands = jdbc.query("SELECT seq, payload FROM outbox WHERE routing_key = 'payment.commands' ORDER BY seq",
-                (rs, n) -> Map.entry(rs.getLong(1), rs.getBytes(2)));
-        commands.forEach(c -> {
-            try {
-                saga.executeOperation(c.getValue());
-            } catch (com.google.protobuf.InvalidProtocolBufferException e) {
-                throw new IllegalStateException(e);
-            }
-            jdbc.update("DELETE FROM outbox WHERE seq = ?", c.getKey());
-        });
-        return commands.size();
-    }
-
-    private String createMerchant() {
-        MvcTestResult result = http.post().uri("/admin/merchants").header("X-Admin-Token", "dev-admin-token")
-                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Test\",\"commissionBps\":250,\"commissionFixed\":25}").exchange();
-        assertThat(result).hasStatus(201);
-        return json.readTree(text(result)).get("apiKey").asString();
-    }
-
-    private static String body(long amount, String token, boolean autoCapture) {
-        return "{\"amount\":" + amount + ",\"currency\":\"TRY\",\"cardToken\":\"" + token + "\",\"autoCapture\":" + autoCapture + "}";
-    }
-
-    private MvcTestResult create(String key, String body) {
-        return http.post().uri("/v1/payments").header("Authorization", "Bearer " + apiKey).header("Idempotency-Key", key)
-                .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
-    }
-
-    private MvcTestResult post(String path) {
-        return http.post().uri(path).header("Authorization", "Bearer " + apiKey).exchange();
-    }
-
-    private UUID idOf(MvcTestResult result, int expectedStatus) {
-        assertThat(result).hasStatus(expectedStatus);
-        return UUID.fromString(json.readTree(text(result)).get("id").asString());
-    }
-
-    private PaymentStatus status(UUID id) {
-        return store.payment(id).orElseThrow().status();
-    }
-
-    private static String text(MvcTestResult result) {
-        try {
-            return result.getResponse().getContentAsString();
-        } catch (java.io.UnsupportedEncodingException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     private static void await(CountDownLatch latch) {
         try {

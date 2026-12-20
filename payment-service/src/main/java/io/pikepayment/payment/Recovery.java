@@ -2,6 +2,7 @@ package io.pikepayment.payment;
 
 import io.pikepayment.payment.store.Operation;
 import io.pikepayment.payment.store.PaymentStore;
+import io.pikepayment.payment.store.RefundStore;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -24,9 +25,13 @@ public class Recovery {
 
     private final PaymentStore store;
     private final Operations operations;
+    private final RefundStore refundStore;
+    private final Refunds refunds;
     private final Clock clock;
 
-    public Recovery(PaymentStore store, Operations operations, Clock clock) {
+    public Recovery(PaymentStore store, Operations operations, RefundStore refundStore, Refunds refunds, Clock clock) {
+        this.refundStore = refundStore;
+        this.refunds = refunds;
         this.store = store;
         this.operations = operations;
         this.clock = clock;
@@ -47,6 +52,13 @@ public class Recovery {
         List<UUID> orphans = store.orphanedAuthorizations(BATCH, clock.instant().minus(ORPHAN_AGE));
         forEachInParallel(orphans, operations::execute);
         return orphans.size();
+    }
+
+    /** Asks the ledger again about reservations without an answer. Safe, because the ledger books a refund id once. */
+    public int reserveAgain() {
+        List<UUID> waiting = refundStore.claimReserving(BATCH, clock.instant().plus(LEASE));
+        forEachInParallel(waiting, refunds::reserve);
+        return waiting.size();
     }
 
     private static <T> void forEachInParallel(List<T> items, Consumer<T> work) {

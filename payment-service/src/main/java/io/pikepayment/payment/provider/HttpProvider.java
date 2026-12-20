@@ -43,7 +43,7 @@ public class HttpProvider implements Provider {
     public Outcome send(Operation o) {
         try {
             Result result = http.post().uri("/v1/operations/{type}", o.type().name().toLowerCase(Locale.ROOT))
-                    .body(new Request(o.id(), o.paymentId(), o.paymentId(), o.amount(), o.currency(), o.cardToken(), o.validUntil()))
+                    .body(new Request(o.id(), o.refundId() == null ? o.paymentId() : o.refundId(), o.paymentId(), o.amount(), o.currency(), o.cardToken(), o.validUntil()))
                     .retrieve().body(Result.class);
             return result == null ? new Outcome.Unknown("empty_response") : result.toOutcome();
         } catch (RestClientException e) {

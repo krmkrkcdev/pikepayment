@@ -54,14 +54,14 @@ class PaymentFlowTest {
     }
 
     @ParameterizedTest
-    @EnumSource
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "REFUND")
     void givingUpAlwaysEndsWithAPerson(OperationType type) {
         assertThat(decide(type, new Outcome.GaveUp(), true, 1)).isEqualTo(decision(MANUAL_REVIEW, null, "no_answer_from_provider"));
     }
 
     /** The table and the state machine are written separately; they must agree for every combination. */
     @ParameterizedTest
-    @EnumSource
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "REFUND")
     void everyDecisionIsALegalTransition(OperationType type) {
         for (Outcome outcome : List.of(APPROVED, REFUSED, UNKNOWN, NEVER, new Outcome.GaveUp())) {
             for (int attempt = 1; attempt <= 3; attempt++) {

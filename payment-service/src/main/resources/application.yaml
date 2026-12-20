@@ -55,6 +55,14 @@ payment:
     # "not found" a final answer at some point; see ADR 0004.
     request-validity: 10s
     clock-margin: 5s
+  ledger:
+    target: ${LEDGER_TARGET:static://localhost:18090}
+    deadline: 1s
+  webhook:
+    encryption-key: ${WEBHOOK_ENCRYPTION_KEY:dev-webhook-key}
+    # Both are for local development only.
+    trusted-hosts: ${WEBHOOK_TRUSTED_HOSTS:}
+    http-allowed: ${WEBHOOK_HTTP_ALLOWED:false}
   recovery:
     poll-interval: 500ms
     first-check: 1s

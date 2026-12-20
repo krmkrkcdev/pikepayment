@@ -20,14 +20,14 @@ import org.springframework.stereotype.Repository;
 public class PaymentStore {
 
     /** @param responseStatus null while the first request has not been answered */
-    public record IdempotencyRecord(byte[] requestHash, UUID paymentId, Integer responseStatus, String responseBody) {
+    public record IdempotencyRecord(byte[] requestHash, UUID resourceId, Integer responseStatus, String responseBody) {
     }
 
     private static final String PAYMENT = """
             SELECT id, merchant_id, amount, currency, commission, card_token, auto_capture, status, status_reason,
                    refunded_amount, created_at FROM payment WHERE id = ?""";
     private static final String OPERATION = """
-            SELECT o.id, o.payment_id, o.type, o.attempt, o.amount, p.currency, p.card_token, o.status, o.valid_until,
+            SELECT o.id, o.payment_id, o.refund_id, o.type, o.attempt, o.amount, p.currency, p.card_token, o.status, o.valid_until,
                    o.checks, o.give_up_at FROM provider_operation o JOIN payment p ON p.id = o.payment_id""";
 
     private final JdbcTemplate jdbc;
@@ -38,9 +38,11 @@ public class PaymentStore {
         this.clock = clock;
     }
 
-    public void insertMerchant(Merchant m, byte[] apiKeyHash) {
-        jdbc.update("INSERT INTO merchant (id, name, api_key_hash, commission_bps, commission_fixed) VALUES (?, ?, ?, ?, ?)",
-                m.id(), m.name(), apiKeyHash, m.commissionBps(), m.commissionFixed());
+    /** @param webhookUrl null if the merchant does not want webhooks */
+    public void insertMerchant(Merchant m, byte[] apiKeyHash, String webhookUrl, byte[] webhookSecret) {
+        jdbc.update("""
+                INSERT INTO merchant (id, name, api_key_hash, commission_bps, commission_fixed, webhook_url, webhook_secret)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""", m.id(), m.name(), apiKeyHash, m.commissionBps(), m.commissionFixed(), webhookUrl, webhookSecret);
     }
 
     public Optional<Merchant> merchantByKeyHash(byte[] hash) {
@@ -50,16 +52,16 @@ public class PaymentStore {
     }
 
     /** False if the key exists. Waits if another transaction is inserting the same key right now. */
-    public boolean claimKey(UUID merchantId, String key, byte[] requestHash, UUID paymentId) {
+    public boolean claimKey(UUID merchantId, String key, byte[] requestHash, UUID resourceId) {
         return jdbc.update("""
-                INSERT INTO idempotency_key (merchant_id, key, request_hash, payment_id, created_at)
+                INSERT INTO idempotency_key (merchant_id, key, request_hash, resource_id, created_at)
                 VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
-                merchantId, key, requestHash, paymentId, utc(clock.instant())) == 1;
+                merchantId, key, requestHash, resourceId, utc(clock.instant())) == 1;
     }
 
     public IdempotencyRecord key(UUID merchantId, String key) {
         return jdbc.queryForObject("""
-                SELECT request_hash, payment_id, response_status, response_body FROM idempotency_key
+                SELECT request_hash, resource_id, response_status, response_body FROM idempotency_key
                 WHERE merchant_id = ? AND key = ?""",
                 (rs, n) -> new IdempotencyRecord(rs.getBytes(1), rs.getObject(2, UUID.class),
                         rs.getObject(3, Integer.class), rs.getString(4)), merchantId, key);
@@ -103,11 +105,12 @@ public class PaymentStore {
                 paymentId, from == null ? null : from.name(), to.name(), reason, utc(clock.instant()));
     }
 
-    public UUID planOperation(UUID paymentId, OperationType type, int attempt, long amount) {
+    /** @param refundId null unless the operation is a refund */
+    public UUID planOperation(UUID paymentId, UUID refundId, OperationType type, int attempt, long amount) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO provider_operation (id, payment_id, type, attempt, amount, status, created_at)
-                VALUES (?, ?, ?, ?, ?, 'PLANNED', ?)""", id, paymentId, type.name(), attempt, amount, utc(clock.instant()));
+                INSERT INTO provider_operation (id, payment_id, refund_id, type, attempt, amount, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'PLANNED', ?)""", id, paymentId, refundId, type.name(), attempt, amount, utc(clock.instant()));
         return id;
     }
 
@@ -179,9 +182,9 @@ public class PaymentStore {
     }
 
     private static Operation mapOperation(ResultSet rs, int row) throws SQLException {
-        return new Operation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), OperationType.valueOf(rs.getString(3)),
-                rs.getInt(4), rs.getLong(5), rs.getString(6), rs.getString(7), Operation.Status.valueOf(rs.getString(8)),
-                instant(rs, 9), rs.getInt(10), instant(rs, 11));
+        return new Operation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
+                OperationType.valueOf(rs.getString(4)), rs.getInt(5), rs.getLong(6), rs.getString(7), rs.getString(8),
+                Operation.Status.valueOf(rs.getString(9)), instant(rs, 10), rs.getInt(11), instant(rs, 12));
     }
 
     private static Instant instant(ResultSet rs, int column) throws SQLException {

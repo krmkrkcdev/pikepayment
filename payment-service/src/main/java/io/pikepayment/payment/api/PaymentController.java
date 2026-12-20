@@ -55,14 +55,18 @@ public class PaymentController {
     @PostMapping
     public ResponseEntity<String> create(@RequestAttribute(AccessControl.MERCHANT) Merchant merchant,
                                          @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody CreateRequest request) {
-        if (key.isBlank() || key.length() > 100) {
-            throw new IllegalArgumentException("Idempotency-Key must have 1 to 100 characters");
-        }
+        requireKey(key);
         Payments.Answer answer = payments.create(merchant, key,
                 new Payments.NewPayment(request.amount(), request.currency(), request.cardToken(), !Boolean.FALSE.equals(request.autoCapture())),
                 payment -> json.writeValueAsString(PaymentView.of(payment)));
         return ResponseEntity.status(answer.status()).contentType(MediaType.APPLICATION_JSON)
                 .header("Idempotent-Replayed", String.valueOf(answer.replayed())).body(answer.body());
+    }
+
+    static void requireKey(String key) {
+        if (key.isBlank() || key.length() > 100) {
+            throw new IllegalArgumentException("Idempotency-Key must have 1 to 100 characters");
+        }
     }
 
     @GetMapping("/{id}")
