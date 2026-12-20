@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package pikepayment.messages.v1;
+
+option java_multiple_files = true;
+option java_package = "io.pikepayment.contracts.messages.v1";
+
+// Rules for changes: never reuse or renumber a field, only add new ones.
+// Amounts are in minor units (kurus, cents). Ids are UUIDs as text.
+
+// payment-service to itself: send a planned operation to the provider.
+message ExecuteOperation {
+  string operation_id = 1;
+}
+
+// payment-service to ledger-service: the provider has captured a payment.
+message PostCapture {
+  string operation_id = 1;
+  string payment_id = 2;
+  string merchant_id = 3;
+  string currency = 4;
+  int64 amount = 5;
+  int64 commission = 6;
+}
+
+// ledger-service to whoever is interested: a capture is in the books.
+message CapturePosted {
+  string operation_id = 1;
+  string payment_id = 2;
+}

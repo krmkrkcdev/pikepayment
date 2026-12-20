@@ -17,5 +17,23 @@ services:
       retries: 30
     mem_limit: 512m
 
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    # Fixed name: the data directory belongs to the node name, which contains the host name.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: pikepayment
+      RABBITMQ_DEFAULT_PASS: pikepayment
+    ports: ["15673:5672", "15674:15672"]
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 768m
+
 volumes:
   postgres-data:
+  rabbitmq-data:

@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -19,64 +20,97 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The claim of the project in one test: the payment service is killed again and again while the provider loses
- * answers, and still nobody is charged twice and no payment stays open.
+ * The claim of the project in one test: both services are killed and the broker is restarted while the provider loses
+ * answers, and still nobody is charged twice, no payment stays open, and the books of all three parties agree.
  */
 class CrashIT {
 
     private static final int PAYMENTS = 400;
     private static final int CLIENTS = 20;
-    private static final int KILLS = 3;
     private static final String FAULTS = """
             {"latencyMillis": 20, "percent": {"LOST_REQUEST": 5, "LOST_RESPONSE": 10, "LATE_PROCESSING": 5,
              "ERROR_BEFORE": 5, "ERROR_AFTER": 5, "DUPLICATE_RESPONSE": 5, "DECLINE": 5}}""";
+
+    private static final String OPEN = """
+            SELECT count(*) FROM payment WHERE status NOT IN ('COMPLETED', 'DECLINED', 'FAILED', 'VOIDED', 'MANUAL_REVIEW')""";
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = new JsonMapper();
 
     @Test
     void killingTheServiceNeverChargesACustomerTwice() throws Exception {
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine").withUsername("postgres").withDatabaseName("postgres")
+        try (RabbitMQContainer rabbit = new RabbitMQContainer("rabbitmq:4.4.2-management-alpine");
+             PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine").withUsername("postgres").withDatabaseName("postgres")
                 .withCopyFileToContainer(MountableFile.forHostPath("../infra/postgres/init.sql"), "/docker-entrypoint-initdb.d/init.sql")) {
-            postgres.start();
+            Startables.deepStart(postgres, rabbit).join();
             String database = "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getMappedPort(5432) + "/";
             int paymentPort = ServiceProcess.freePort();
             int providerPort = ServiceProcess.freePort();
+            String[] broker = {"--spring.rabbitmq.host=" + rabbit.getHost(), "--spring.rabbitmq.port=" + rabbit.getAmqpPort(),
+                    "--spring.rabbitmq.username=" + rabbit.getAdminUsername(), "--spring.rabbitmq.password=" + rabbit.getAdminPassword()};
             try (ServiceProcess provider = new ServiceProcess("provider-simulator", providerPort,
                          "--spring.datasource.url=" + database + "provider", "--simulator.hang=600ms", "--simulator.late-delay=1s",
                          "--simulator.callback-url=http://localhost:" + paymentPort + "/provider/callbacks");
-                 ServiceProcess payment = new ServiceProcess("payment-service", paymentPort,
+                 ServiceProcess ledger = new ServiceProcess("ledger-service", ServiceProcess.freePort(),
+                         with(broker, "--spring.datasource.url=" + database + "ledger"));
+                 ServiceProcess payment = new ServiceProcess("payment-service", paymentPort, with(broker,
                          "--spring.datasource.url=" + database + "payments",
                          "--payment.provider.base-url=http://localhost:" + providerPort, "--payment.provider.read-timeout=400ms",
                          "--payment.provider.request-validity=2s", "--payment.provider.clock-margin=1s",
                          "--payment.recovery.poll-interval=200ms", "--payment.recovery.first-check=200ms",
-                         "--payment.recovery.max-check-interval=1s")) {
+                         "--payment.recovery.max-check-interval=1s"))) {
                 provider.start();
                 payment.start();
+                ledger.start();
                 provider.awaitReady();
+                ledger.awaitReady();
                 payment.awaitReady();
                 post(provider, "/admin/faults", FAULTS);
                 String apiKey = json.readTree(post(payment, "/admin/merchants",
                         "{\"name\":\"Crash\",\"commissionBps\":250,\"commissionFixed\":25}", "X-Admin-Token", "dev-admin-token")).get("apiKey").asString();
 
-                payUnderFire(payment, apiKey);
+                payUnderFire(payment, apiKey, List.of(
+                        () -> restart(payment), () -> restart(ledger), () -> restart(rabbit), () -> restart(payment), () -> restart(ledger)));
 
-                try (Connection payments = DriverManager.getConnection(database + "payments", "postgres", postgres.getPassword())) {
+                try (Connection payments = DriverManager.getConnection(database + "payments", "postgres", postgres.getPassword());
+                     Connection books = DriverManager.getConnection(database + "ledger", "postgres", postgres.getPassword())) {
                     awaitNoOpenPayment(payments);
-                    verify(payments, json.readTree(get(provider, "/admin/audit")));
+                    verify(payments, books, json.readTree(get(provider, "/admin/audit")));
                 }
             }
         }
     }
 
-    private void payUnderFire(ServiceProcess payment, String apiKey) throws Exception {
+    @FunctionalInterface
+    private interface Disaster {
+        void strike() throws Exception;
+    }
+
+    private static void restart(ServiceProcess service) throws Exception {
+        service.kill();
+        service.start().awaitReady();
+    }
+
+    private static void restart(RabbitMQContainer rabbit) throws Exception {
+        rabbit.execInContainer("rabbitmqctl", "stop_app");
+        assertThat(rabbit.execInContainer("rabbitmqctl", "start_app").getExitCode()).isZero();
+    }
+
+    private static String[] with(String[] common, String... own) {
+        return Stream.concat(Arrays.stream(common), Arrays.stream(own)).toArray(String[]::new);
+    }
+
+    private void payUnderFire(ServiceProcess payment, String apiKey, List<Disaster> disasters) throws Exception {
         AtomicInteger next = new AtomicInteger();
         AtomicInteger answered = new AtomicInteger();
         List<Future<?>> clients = new ArrayList<>();
@@ -90,12 +124,11 @@ class CrashIT {
                     return null;
                 }));
             }
-            for (int k = 1; k <= KILLS; k++) {
-                while (answered.get() < PAYMENTS * k / (KILLS + 1)) {
+            for (int d = 0; d < disasters.size(); d++) {
+                while (answered.get() < PAYMENTS * (d + 1) / (disasters.size() + 1)) {
                     Thread.sleep(5);
                 }
-                payment.kill();
-                payment.start().awaitReady();
+                disasters.get(d).strike();
             }
             for (Future<?> client : clients) {
                 client.get();
@@ -124,23 +157,28 @@ class CrashIT {
 
     private static void awaitNoOpenPayment(Connection payments) throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
-        while (number(payments, "SELECT count(*) FROM provider_operation WHERE status IN ('PLANNED', 'IN_FLIGHT')") > 0) {
+        while (number(payments, OPEN) > 0) {
             assertThat(System.nanoTime()).as("open payments: %s", byStatus(payments)).isLessThan(deadline);
             Thread.sleep(200);
         }
     }
 
-    private static void verify(Connection payments, JsonNode audit) throws SQLException {
+    private static void verify(Connection payments, Connection books, JsonNode audit) throws SQLException {
         Map<String, Long> byStatus = byStatus(payments);
         System.out.println("payments: " + byStatus + ", provider: " + audit);
 
         assertThat(number(payments, "SELECT count(*) FROM payment")).isEqualTo(PAYMENTS);
-        assertThat(byStatus.keySet()).isSubsetOf("CAPTURED", "DECLINED", "FAILED", "VOIDED", "MANUAL_REVIEW");
+        assertThat(byStatus.keySet()).isSubsetOf("COMPLETED", "DECLINED", "FAILED", "VOIDED", "MANUAL_REVIEW");
         assertThat(audit.get("duplicates").asLong()).as("customers charged twice").isZero();
         // Both sides agree on every single capture, not only on the total.
-        assertThat(audit.get("approvedCaptures").asLong()).isEqualTo(byStatus.get("CAPTURED"));
+        assertThat(audit.get("approvedCaptures").asLong()).isEqualTo(byStatus.get("COMPLETED"));
         assertThat(audit.get("capturedAmount").asLong())
-                .isEqualTo(number(payments, "SELECT sum(amount) FROM payment WHERE status = 'CAPTURED'"));
+                .isEqualTo(number(payments, "SELECT sum(amount) FROM payment WHERE status = 'COMPLETED'"));
+        assertThat(number(books, "SELECT count(*) FROM journal_entry")).as("ledger entries").isEqualTo(byStatus.get("COMPLETED"));
+        assertThat(number(books, """
+                SELECT coalesce(sum(b.balance), 0) FROM account_balance b JOIN account a ON a.id = b.account_id
+                WHERE a.type = 'PROVIDER_RECEIVABLE'""")).isEqualTo(audit.get("capturedAmount").asLong());
+        assertThat(number(books, "SELECT sum(CASE direction WHEN 'D' THEN amount ELSE -amount END) FROM posting")).isZero();
         // The test proves something only if the kills really interrupted work.
         assertThat(number(payments, "SELECT count(*) FROM provider_operation WHERE checks > 0")).isPositive();
     }

@@ -9,6 +9,23 @@ spring:
     url: ${LEDGER_DB_URL:jdbc:postgresql://localhost:15433/ledger}
     username: ${LEDGER_DB_USER:ledger_app}
     password: ${LEDGER_DB_PASSWORD:ledger_app}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:15673}
+    username: ${RABBITMQ_USER:pikepayment}
+    password: ${RABBITMQ_PASSWORD:pikepayment}
+    # The broker confirms that it has stored a message, and returns one that no queue wanted.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 20
+        concurrency: 4
+        # Queues are declared on the first connection; a broker that is down must not stop the service.
+        missing-queues-fatal: false
   flyway:
     user: ${LEDGER_DB_OWNER:ledger_owner}
     password: ${LEDGER_DB_OWNER_PASSWORD:ledger_owner}
@@ -26,3 +43,6 @@ management:
     health:
       probes:
         enabled: true
+
+messaging:
+  relay-interval: 100ms

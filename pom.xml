@@ -19,6 +19,7 @@
     <description>Fault-tolerant payment infrastructure: a demonstration project on synthetic data</description>
 
     <modules>
+        <module>contracts</module>
         <module>ledger-service</module>
         <module>payment-service</module>
         <module>provider-simulator</module>

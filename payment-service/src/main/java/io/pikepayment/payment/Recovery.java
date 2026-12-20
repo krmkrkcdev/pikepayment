@@ -39,11 +39,14 @@ public class Recovery {
         return overdue.size();
     }
 
-    /** Sends operations that were decided but not sent. */
-    public int executePlanned() {
-        List<UUID> planned = store.plannedOperations(BATCH, clock.instant().minus(ORPHAN_AGE));
-        forEachInParallel(planned, operations::execute);
-        return planned.size();
+    /**
+     * Sends authorizations whose process died between planning and sending. Every other operation is
+     * driven by a message, which the broker keeps until it is processed.
+     */
+    public int executeOrphans() {
+        List<UUID> orphans = store.orphanedAuthorizations(BATCH, clock.instant().minus(ORPHAN_AGE));
+        forEachInParallel(orphans, operations::execute);
+        return orphans.size();
     }
 
     private static <T> void forEachInParallel(List<T> items, Consumer<T> work) {
