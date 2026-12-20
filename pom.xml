@@ -72,4 +72,39 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- ./mvnw -Pmutation test-compile: changes the code in small ways and checks that a unit test notices. -->
+        <profile>
+            <id>mutation</id>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.pitest</groupId>
+                            <artifactId>pitest-maven</artifactId>
+                            <version>1.31.0</version>
+                            <dependencies>
+                                <dependency>
+                                    <groupId>org.pitest</groupId>
+                                    <artifactId>pitest-junit5-plugin</artifactId>
+                                    <version>1.2.3</version>
+                                </dependency>
+                            </dependencies>
+                            <configuration>
+                                <targetClasses>
+                                    <param>io.pikepayment.*.domain.*</param>
+                                </targetClasses>
+                                <targetTests>
+                                    <param>io.pikepayment.*.domain.*Test</param>
+                                </targetTests>
+                                <threads>4</threads>
+                                <timestampedReports>false</timestampedReports>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+    </profiles>
 </project>

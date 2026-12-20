@@ -12,15 +12,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class Outbox {
 
     private final JdbcTemplate jdbc;
+    private final CurrentTrace trace;
 
-    public Outbox(JdbcTemplate jdbc) {
+    public Outbox(JdbcTemplate jdbc, CurrentTrace trace) {
         this.jdbc = jdbc;
+        this.trace = trace;
     }
 
     /** MANDATORY: without a surrounding transaction the guarantee would be gone, so that is an error. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(String exchange, String routingKey, MessageLite message) {
-        jdbc.update("INSERT INTO outbox (id, exchange, routing_key, payload) VALUES (?, ?, ?, ?)",
-                UUID.randomUUID(), exchange, routingKey, message.toByteArray());
+        jdbc.update("INSERT INTO outbox (id, exchange, routing_key, payload, traceparent) VALUES (?, ?, ?, ?, ?)",
+                UUID.randomUUID(), exchange, routingKey, message.toByteArray(), trace.header());
     }
 }

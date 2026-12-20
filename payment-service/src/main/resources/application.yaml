@@ -26,6 +26,8 @@ spring:
         concurrency: 4
         # Queues are declared on the first connection; a broker that is down must not stop the service.
         missing-queues-fatal: false
+        # Continues the trace that the message carries. The relay does not start one of its own.
+        observation-enabled: true
   flyway:
     user: ${PAYMENTS_DB_OWNER:payments_owner}
     password: ${PAYMENTS_DB_OWNER_PASSWORD:payments_owner}
@@ -38,13 +40,32 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info
   endpoint:
     health:
       probes:
         enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACE_SAMPLING:1.0}
+  # Nothing is exported unless OTLP_EXPORT is true.
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_ENDPOINT:http://localhost:14318}/v1/traces
+  otlp:
+    tracing:
+      export:
+        enabled: ${OTLP_EXPORT:false}
+    metrics:
+      export:
+        enabled: ${OTLP_EXPORT:false}
+        url: ${OTLP_ENDPOINT:http://localhost:14318}/v1/metrics
+        step: 15s
 
 payment:
+  metrics-interval: 15s
   admin-token: ${ADMIN_TOKEN:dev-admin-token}
   provider:
     base-url: ${PROVIDER_URL:http://localhost:18083}

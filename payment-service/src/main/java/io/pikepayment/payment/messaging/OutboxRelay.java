@@ -33,7 +33,7 @@ public class OutboxRelay {
     private static final int BATCH = 200;
     private static final long CONFIRM_TIMEOUT_SECONDS = 5;
 
-    private record Row(long seq, UUID id, String exchange, String routingKey, byte[] payload, OffsetDateTime deliverAt) {
+    private record Row(long seq, UUID id, String exchange, String routingKey, byte[] payload, OffsetDateTime deliverAt, String traceparent) {
     }
 
     private record Sent(Row row, CorrelationData confirm) {
@@ -63,9 +63,9 @@ public class OutboxRelay {
     /** Returns the number of confirmed messages. */
     private int relayBatch() {
         List<Row> rows = jdbc.query("""
-                SELECT seq, id, exchange, routing_key, payload, deliver_at FROM outbox ORDER BY seq LIMIT ? FOR UPDATE SKIP LOCKED""",
+                SELECT seq, id, exchange, routing_key, payload, deliver_at, traceparent FROM outbox ORDER BY seq LIMIT ? FOR UPDATE SKIP LOCKED""",
                 (rs, n) -> new Row(rs.getLong(1), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getBytes(5),
-                        rs.getObject(6, OffsetDateTime.class)), BATCH);
+                        rs.getObject(6, OffsetDateTime.class), rs.getString(7)), BATCH);
         // Send everything first and wait afterwards: one round trip for the batch, not one per message.
         List<Sent> sent = new ArrayList<>(rows.size());
         for (Row row : rows) {
@@ -84,6 +84,10 @@ public class OutboxRelay {
         if (row.deliverAt() != null) {
             // Quorum queues hold such a message back until this time (RabbitMQ 4.4+).
             message.setHeader("x-opt-delivery-time", row.deliverAt().toInstant().toEpochMilli());
+        }
+        if (row.traceparent() != null) {
+            // The listener on the other side goes on with this trace.
+            message.setHeader(CurrentTrace.HEADER, row.traceparent());
         }
         return message.build();
     }
