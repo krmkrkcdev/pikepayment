@@ -31,10 +31,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Retries are run by hand and time is moved by hand, so every interleaving here is exact. */
-@SpringBootTest(properties = {"wallet.retry.enabled=false", "wallet.password-hash-strength=4"})
+@SpringBootTest(properties = {"wallet.retry.enabled=false", "wallet.password-hash-strength=4",
+        "wallet.payment.merchant-id=" + WalletTest.WALLET_MERCHANT, "wallet.payment.webhook-secret=" + WalletTest.WEBHOOK_SECRET})
 @AutoConfigureMockMvc
 @Import(WalletTest.Fakes.class)
 public abstract class WalletTest {
+
+    static final String WALLET_MERCHANT = "6f1d3c1e-2a4b-4c5d-8e9f-0a1b2c3d4e5f";
+    static final String WEBHOOK_SECRET = "whsec_test";
 
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
             .withUsername("postgres").withDatabaseName("postgres")
@@ -85,6 +89,12 @@ public abstract class WalletTest {
         FakeLedger fakeLedger(MutableClock clock) {
             return new FakeLedger(clock);
         }
+
+        @Bean
+        @Primary
+        FakePayments fakePayments() {
+            return new FakePayments();
+        }
     }
 
     /** A signed-up user and the cookie that their browser would send. */
@@ -98,6 +108,8 @@ public abstract class WalletTest {
     @Autowired
     protected FakeLedger ledger;
     @Autowired
+    protected FakePayments payments;
+    @Autowired
     protected MutableClock clock;
     @Autowired
     protected Retries retries;
@@ -107,6 +119,7 @@ public abstract class WalletTest {
     @BeforeEach
     void resetLedger() {
         ledger.reset();
+        payments.reset();
     }
 
     protected Person signUp(String name) throws Exception {

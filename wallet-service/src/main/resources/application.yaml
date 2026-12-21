@@ -44,6 +44,16 @@ wallet:
   ledger:
     target: ${LEDGER_TARGET:static://localhost:18090}
     deadline: 1s
+  payment:
+    base-url: ${PAYMENT_URL:http://localhost:18081}
+    # Given by the payment service when the wallet merchant is created; demo.sh does that.
+    api-key: ${WALLET_PAYMENT_API_KEY:}
+    merchant-id: ${WALLET_MERCHANT_ID:}
+    webhook-secret: ${WALLET_WEBHOOK_SECRET:}
+    connect-timeout: 500ms
+    read-timeout: 3s
+    # A webhook older than this is refused, so a recorded one cannot be played again later.
+    webhook-tolerance: 5m
   retry:
     enabled: true
     poll-interval: 500ms

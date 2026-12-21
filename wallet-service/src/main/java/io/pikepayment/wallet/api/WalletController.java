@@ -10,6 +10,8 @@ import io.pikepayment.wallet.money.RequestStore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -41,6 +43,28 @@ public class WalletController {
                                   @Size(max = 140) String note) {
     }
 
+    /** The token pattern has no digits on purpose: a real card number cannot be entered here. */
+    public record TopUpRequest(@Positive @Max(MAX_AMOUNT) long amount, @NotNull @Pattern(regexp = "tok_[a-z_]{1,60}") String cardToken) {
+    }
+
+    public record WithdrawalRequest(@Positive @Max(MAX_AMOUNT) long amount) {
+    }
+
+    /**
+     * Synthetic test cards. Each token asks the provider simulator for one kind of trouble, so the screens can show
+     * what the system does when a bank misbehaves.
+     */
+    public record Card(String token, String label) {
+    }
+
+    static final List<Card> CARDS = List.of(
+            new Card("tok_test_card", "works"),
+            new Card("tok_authorize_lost_response", "answer_lost"),
+            new Card("tok_capture_lost_response", "capture_answer_lost"),
+            new Card("tok_authorize_lost_request", "request_lost"),
+            new Card("tok_authorize_decline", "declined"),
+            new Card("tok_capture_decline", "capture_declined"));
+
     public record Balance(long balance, String currency) {
     }
 
@@ -56,7 +80,7 @@ public class WalletController {
 
     /** @param direction OUT if the user sent it, IN if it was sent to them */
     public record RequestView(UUID id, String type, String direction, String status, String reason, long amount, String currency,
-                              Person counterparty, String note, Instant createdAt, Instant updatedAt) {
+                              Person counterparty, String note, Instant createdAt, Instant updatedAt, String cardToken, UUID paymentId) {
     }
 
     private final MoneyRequests requests;
@@ -120,6 +144,25 @@ public class WalletController {
         return answer(user, requests.transfer(user, key, body.toEmail(), body.amount(), note));
     }
 
+    @PostMapping("/top-ups")
+    public ResponseEntity<RequestView> topUp(@RequestAttribute(WebSecurity.USER) User user, @RequestHeader("Idempotency-Key") String key,
+                                             @Valid @RequestBody TopUpRequest body) {
+        requireKey(key);
+        return answer(user, requests.topUp(user, key, body.amount(), body.cardToken()));
+    }
+
+    @PostMapping("/withdrawals")
+    public ResponseEntity<RequestView> withdraw(@RequestAttribute(WebSecurity.USER) User user, @RequestHeader("Idempotency-Key") String key,
+                                                @Valid @RequestBody WithdrawalRequest body) {
+        requireKey(key);
+        return answer(user, requests.withdraw(user, key, body.amount()));
+    }
+
+    @GetMapping("/cards")
+    public List<Card> cards() {
+        return CARDS;
+    }
+
     private ResponseEntity<RequestView> answer(User user, MoneyRequests.Answer answer) {
         HttpStatus status = answer.request().status() == MoneyRequest.Status.PENDING ? HttpStatus.ACCEPTED : HttpStatus.CREATED;
         return ResponseEntity.status(status).header("Idempotent-Replayed", String.valueOf(answer.replayed()))
@@ -132,24 +175,31 @@ public class WalletController {
         }
     }
 
-    /** References look like transfer:<id>; the id is our request's. */
+    /** transfer:<id> and withdrawal:<id> carry our request's id, top-up:<id> the payment's. */
     private Optional<MoneyRequest> requestOf(String reference) {
         int colon = reference.indexOf(':');
-        if (colon < 0 || !reference.startsWith("transfer:")) {
+        if (colon < 0) {
             return Optional.empty();
         }
+        UUID id;
         try {
-            return store.get(UUID.fromString(reference.substring(colon + 1)));
+            id = UUID.fromString(reference.substring(colon + 1));
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
+        return switch (reference.substring(0, colon)) {
+            case "transfer", "withdrawal" -> store.get(id);
+            case "top-up" -> store.byPayment(id);
+            default -> Optional.empty();
+        };
     }
 
     private RequestView view(User user, MoneyRequest r, Map<UUID, Person> people) {
         boolean sent = r.userId().equals(user.id());
         UUID other = sent ? r.counterpartyId() : r.userId();
         return new RequestView(r.id(), r.type().name(), sent ? "OUT" : "IN", r.status().name(), r.reason(), r.amount(), r.currency(),
-                other == null ? null : people.computeIfAbsent(other, this::person), r.note(), r.createdAt(), r.updatedAt());
+                other == null ? null : people.computeIfAbsent(other, this::person), r.note(), r.createdAt(), r.updatedAt(),
+                r.cardToken(), r.paymentId());
     }
 
     private Person person(UUID id) {

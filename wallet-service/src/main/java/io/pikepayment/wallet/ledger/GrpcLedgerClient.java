@@ -2,10 +2,12 @@ package io.pikepayment.wallet.ledger;
 
 import io.grpc.Channel;
 import io.grpc.StatusRuntimeException;
+import io.pikepayment.contracts.ledger.v1.CreditTopUpRequest;
 import io.pikepayment.contracts.ledger.v1.GetWalletRequest;
 import io.pikepayment.contracts.ledger.v1.LedgerServiceGrpc;
 import io.pikepayment.contracts.ledger.v1.ListWalletEntriesRequest;
 import io.pikepayment.contracts.ledger.v1.TransferRequest;
+import io.pikepayment.contracts.ledger.v1.WithdrawRequest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +33,18 @@ public class GrpcLedgerClient implements LedgerClient {
     public Result transfer(UUID transferId, UUID from, UUID to, String currency, long amount) {
         return call(() -> withDeadline().transfer(TransferRequest.newBuilder().setTransferId(transferId.toString())
                 .setFromUserId(from.toString()).setToUserId(to.toString()).setCurrency(currency).setAmount(amount).build()));
+    }
+
+    @Override
+    public Result creditTopUp(UUID paymentId, UUID walletMerchant, UUID user, String currency, long amount) {
+        return call(() -> withDeadline().creditTopUp(CreditTopUpRequest.newBuilder().setPaymentId(paymentId.toString())
+                .setWalletMerchantId(walletMerchant.toString()).setUserId(user.toString()).setCurrency(currency).setAmount(amount).build()));
+    }
+
+    @Override
+    public Result withdraw(UUID withdrawalId, UUID user, String currency, long amount) {
+        return call(() -> withDeadline().withdraw(WithdrawRequest.newBuilder().setWithdrawalId(withdrawalId.toString())
+                .setUserId(user.toString()).setCurrency(currency).setAmount(amount).build()));
     }
 
     @Override
