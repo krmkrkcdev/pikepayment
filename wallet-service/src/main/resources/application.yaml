@@ -31,6 +31,8 @@ management:
 
 wallet:
   currency: TRY
+  # Where the payment journey page is, for the link from a top-up; empty hides the link.
+  journey-url: ${WALLET_JOURNEY_URL:}
   session:
     ttl: 12h
     # Only over HTTPS. False for http://localhost; production refuses false.

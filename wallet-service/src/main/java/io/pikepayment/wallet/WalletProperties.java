@@ -5,7 +5,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("wallet")
-public record WalletProperties(String currency, Session session, List<String> allowedOrigins, int passwordHashStrength,
+public record WalletProperties(String currency, String journeyUrl, Session session, List<String> allowedOrigins, int passwordHashStrength,
                                Login login, Ledger ledger, Payment payment, Retry retry) {
 
     public record Session(Duration ttl, boolean secureCookie) {
