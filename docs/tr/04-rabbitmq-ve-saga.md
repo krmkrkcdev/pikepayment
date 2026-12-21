@@ -78,6 +78,19 @@ flowchart LR
 
 Çekimden sonra geri dönüş yok. Para hareket etmiştir, defter kaydı başarılı olana kadar denenir.
 
+### Telafi de reddedilirse?
+Sağlayıcı çekimi reddetti, iptali de reddetti. Müşterinin kartında bekleyen bir provizyon var ama para çekilmedi. Bunu tekrar tekrar denemek ya da görmezden gelmek doğru olmaz, çünkü sağlayıcının neden "hayır" dediğini bilmiyoruz. Ödeme `MANUAL_REVIEW` durumuna geçer ve bir insanın kararını bekler. `payments.unresolved` metriği bunu sayar.
+
+```mermaid
+flowchart LR
+    A[Provizyon onaylandı] --> B{Çekim}
+    B -->|reddedildi| V{İptal}
+    V -->|onaylandı| VD[VOIDED]
+    V -->|reddedildi| M["MANUAL_REVIEW<br/>para çekilmedi,<br/>bir insan bakar"]
+```
+
+Kaos testinde bu gerçekten oldu. Simülatör her işlemin %5'ini reddediyor. Çekim ve iptal üst üste reddedilince bir ödemenin buraya düşme olasılığı yaklaşık 400'de 1. Üç koşuda 1, 1 ve 0 ödeme buraya düştü. Test, böyle bir ödemenin sağlayıcıda hiç çekilmediğini ayrıca kontrol ediyor.
+
 ## Neden Kafka değil?
 Kafka bir **günlük defteri** gibidir: yazılan kalır, herkes istediği yerden yeniden okur. RabbitMQ bir **iş listesi** gibidir: iş alınır, yapılır, silinir. Buradaki mesajların çoğu iş: "bunu gönder", "bunu deftere yaz".
 
