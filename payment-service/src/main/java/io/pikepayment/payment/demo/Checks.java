@@ -9,6 +9,7 @@ import io.pikepayment.payment.store.Payment;
 import io.pikepayment.payment.store.Refund;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -20,7 +21,10 @@ public final class Checks {
 
     public enum Result { OK, FAILED, WAITING, UNKNOWN }
 
-    public record Check(String name, Result result, String detail) {
+    /**
+     * @param facts the numbers behind the result, so that a page can explain it in its own language
+     */
+    public record Check(String name, Result result, String detail, Map<String, Object> facts) {
     }
 
     private static final Set<PaymentStatus> CHARGED = Set.of(PaymentStatus.CAPTURED, PaymentStatus.COMPLETED);
@@ -41,23 +45,23 @@ public final class Checks {
         Result notYet = settled ? Result.FAILED : Result.WAITING;
 
         if (provider == null) {
-            checks.add(new Check("Charged at most once", Result.UNKNOWN, "the provider did not answer"));
+            checks.add(new Check("Charged at most once", Result.UNKNOWN, "the provider did not answer", Map.of()));
         } else {
             long captures = approved(provider, "CAPTURE");
             checks.add(new Check("Charged at most once", captures <= 1 ? Result.OK : Result.FAILED,
-                    "the provider took the money " + captures + " time(s)"));
+                    "the provider took the money " + captures + " time(s)", Map.of("captures", captures)));
         }
 
         if (ledger == null) {
-            checks.add(new Check("Every ledger entry balances", Result.UNKNOWN, "the ledger did not answer"));
+            checks.add(new Check("Every ledger entry balances", Result.UNKNOWN, "the ledger did not answer", Map.of()));
         } else {
             long unbalanced = ledger.stream().filter(e -> signedSum(e.lines(), null) != 0).count();
             checks.add(new Check("Every ledger entry balances", unbalanced == 0 ? Result.OK : Result.FAILED,
-                    ledger.size() + " entries, " + unbalanced + " unbalanced"));
+                    ledger.size() + " entries, " + unbalanced + " unbalanced", Map.of("entries", ledger.size(), "unbalanced", unbalanced)));
         }
 
         if (provider == null) {
-            checks.add(new Check("Our record matches the provider", Result.UNKNOWN, "the provider did not answer"));
+            checks.add(new Check("Our record matches the provider", Result.UNKNOWN, "the provider did not answer", Map.of()));
         } else {
             boolean charged = CHARGED.contains(payment.status());
             boolean providerCharged = approved(provider, "CAPTURE") > 0;
@@ -66,16 +70,17 @@ public final class Checks {
             boolean same = charged == providerCharged && ourRefunds == providerRefunds;
             checks.add(new Check("Our record matches the provider", same ? Result.OK : notYet,
                     "we say " + (charged ? "charged" : "not charged") + ", refunded " + ourRefunds
-                            + "; provider says " + (providerCharged ? "charged" : "not charged") + ", refunded " + providerRefunds));
+                            + "; provider says " + (providerCharged ? "charged" : "not charged") + ", refunded " + providerRefunds,
+                    Map.of("weCharged", charged, "weRefunded", ourRefunds, "providerCharged", providerCharged, "providerRefunded", providerRefunds)));
         }
 
         if (ledger == null || provider == null) {
-            checks.add(new Check("The ledger matches the provider", Result.UNKNOWN, "a book did not answer"));
+            checks.add(new Check("The ledger matches the provider", Result.UNKNOWN, "a book did not answer", Map.of()));
         } else {
             long booked = signedSum(ledger.stream().flatMap(e -> e.lines().stream()).toList(), "PROVIDER_RECEIVABLE");
             long moved = approvedAmount(provider, "CAPTURE") - approvedAmount(provider, "REFUND");
             checks.add(new Check("The ledger matches the provider", booked == moved ? Result.OK : notYet,
-                    "the ledger expects " + booked + " from the provider; the provider moved " + moved));
+                    "the ledger expects " + booked + " from the provider; the provider moved " + moved, Map.of("booked", booked, "moved", moved)));
         }
         return checks;
     }

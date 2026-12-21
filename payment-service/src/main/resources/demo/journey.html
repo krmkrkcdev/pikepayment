@@ -1,1 +1,593 @@
-<!DOCTYPE html><html><head><title>Payment journey</title></head><body>Payment journey</body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PikePayment · Payment journey</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1b2336; --card-2: #222b40; --muted: #272f42; --border: #3a4559;
+    --text: #f8fafc; --text-2: #cbd5e1; --text-3: #94a3b8;
+    --ok: #22c55e; --ok-bg: rgba(34,197,94,.12); --warn: #f59e0b; --warn-bg: rgba(245,158,11,.12);
+    --bad: #f87171; --bad-bg: rgba(248,113,113,.12); --info: #60a5fa; --info-bg: rgba(96,165,250,.12);
+    --review: #c084fc; --review-bg: rgba(192,132,252,.12);
+    --mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", "IBM Plex Sans", Roboto, sans-serif;
+    --r: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+  a { color: var(--info); }
+  button { font: inherit; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 20px 48px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  h1 { font: 600 22px/1.25 var(--mono); margin: 0 0 4px; letter-spacing: -.01em; }
+  h1 span { color: var(--text-3); font-weight: 400; }
+  .promise { color: var(--text-2); margin: 0; max-width: 760px; }
+  .head-side { display: flex; gap: 8px; align-items: center; }
+  .pill { font: 12px/1 var(--mono); padding: 6px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-3); white-space: nowrap; }
+  .lang button { background: none; border: 1px solid var(--border); color: var(--text-3); padding: 6px 10px; cursor: pointer; min-height: 32px; }
+  .lang button:first-child { border-radius: 8px 0 0 8px; }
+  .lang button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+  .lang button[aria-pressed="true"] { background: var(--muted); color: var(--text); }
+
+  section.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 16px; }
+  h2 { font: 600 13px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin: 0 0 12px; }
+  h2 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+  .start { display: grid; grid-template-columns: 1fr auto; gap: 16px; margin-bottom: 16px; }
+  .scenarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0; }
+  .scenarios legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .scenario { position: relative; display: block; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: border-color .15s, background .15s; min-height: 44px; }
+  .scenario:hover { border-color: #64748b; }
+  .scenario input { position: absolute; opacity: 0; }
+  .scenario:has(input:checked) { border-color: var(--info); background: var(--info-bg); }
+  .scenario:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
+  .scenario b { display: block; font: 600 13px/1.3 var(--mono); }
+  .scenario span { display: block; font-size: 13px; color: var(--text-2); margin-top: 3px; }
+  .scenario code { font: 11px var(--mono); color: var(--text-3); }
+  .actions { display: flex; flex-direction: column; gap: 8px; min-width: 210px; }
+  .btn { min-height: 44px; padding: 10px 16px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; font-weight: 600; transition: filter .15s, opacity .15s; }
+  .btn:hover:not(:disabled) { filter: brightness(1.1); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--ok); color: #0f172a; }
+  .btn.secondary { background: transparent; color: var(--text); border-color: var(--border); }
+  .hint { font-size: 13px; color: var(--text-3); margin: 0; }
+  .error { color: var(--bad); font-size: 13px; min-height: 1.2em; margin: 0; }
+
+  .empty { text-align: center; color: var(--text-3); padding: 48px 16px; }
+  .empty svg { opacity: .5; }
+
+  .summary { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; margin-bottom: 16px; }
+  .status { font: 700 18px/1 var(--mono); padding: 12px 16px; border-radius: 8px; border: 1px solid currentColor; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  .fact { display: flex; flex-direction: column; }
+  .fact dt { font-size: 12px; color: var(--text-3); }
+  .fact dd { margin: 0; font: 500 14px var(--mono); }
+  .watch { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border-left: 3px solid var(--info); background: var(--card-2); border-radius: 0 8px 8px 0; color: var(--text-2); font-size: 14px; }
+
+  .checks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+  .check { display: grid; grid-template-columns: 22px 1fr; gap: 4px 10px; align-items: start; padding: 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); }
+  .check b { font-size: 14px; }
+  .check p { grid-column: 2; margin: 0; font-size: 12.5px; color: var(--text-3); }
+  .check .tag { grid-column: 2; font: 600 11px var(--mono); letter-spacing: .05em; }
+
+  .grid { display: grid; grid-template-columns: minmax(300px, 1fr) 2.4fr; gap: 16px; align-items: start; }
+  h3 { font: 600 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin: 14px 0 8px; }
+  .books { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+
+  ol.timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  ol.timeline::before { content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: var(--muted); }
+  ol.timeline li { position: relative; padding: 0 0 14px 26px; animation: enter .25s ease-out; }
+  ol.timeline li::before { content: ""; position: absolute; left: 1px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 3px solid var(--dot, var(--info)); }
+  .t-state { font: 600 14px var(--mono); }
+  .t-meta { font: 12px var(--mono); color: var(--text-3); }
+  .t-reason { font-size: 13px; color: var(--text-2); }
+  .t-explain { font-size: 13px; color: var(--text-3); margin-top: 2px; }
+
+  .row { padding: 9px 0; border-top: 1px solid var(--muted); animation: enter .25s ease-out; }
+  .row:first-of-type { border-top: 0; padding-top: 0; }
+  .row-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; align-items: baseline; }
+  .row-head b { font: 600 13px var(--mono); }
+  .row-sub { font: 12px var(--mono); color: var(--text-3); }
+  .badge { font: 600 11px/1 var(--mono); padding: 4px 6px; border-radius: 5px; white-space: nowrap; }
+  table.lines { width: 100%; border-collapse: collapse; margin-top: 6px; font: 12px var(--mono); }
+  table.lines th { text-align: right; color: var(--text-3); font-weight: 400; padding: 2px 0 2px 6px; }
+  table.lines th:first-child, table.lines td:first-child { text-align: left; padding-left: 0; }
+  table.lines td { text-align: right; padding: 2px 0 2px 6px; white-space: nowrap; }
+  table.lines td:first-child { white-space: normal; }
+  .none { color: var(--text-3); font-size: 13px; }
+  .note { font-size: 12.5px; color: var(--text-3); margin: 10px 0 0; }
+
+  .c-ok { color: var(--ok); } .bg-ok { background: var(--ok-bg); color: var(--ok); }
+  .c-warn { color: var(--warn); } .bg-warn { background: var(--warn-bg); color: var(--warn); }
+  .c-bad { color: var(--bad); } .bg-bad { background: var(--bad-bg); color: var(--bad); }
+  .c-info { color: var(--info); } .bg-info { background: var(--info-bg); color: var(--info); }
+  .c-review { color: var(--review); } .bg-review { background: var(--review-bg); color: var(--review); }
+  .c-muted { color: var(--text-3); } .bg-muted { background: var(--muted); color: var(--text-2); }
+  .live { display: inline-flex; align-items: center; gap: 6px; }
+  .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.2s infinite; }
+  .settled::before { animation: none; }
+
+  footer { margin-top: 28px; color: var(--text-3); font-size: 13px; }
+  @keyframes enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+  @media (max-width: 1100px) { .books { grid-template-columns: 1fr; } .checks { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 760px) { .grid, .start, .summary { grid-template-columns: 1fr; } .checks { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>PikePayment <span>· <span data-t="title">Payment journey</span></span></h1>
+      <p class="promise" data-t="promise"></p>
+    </div>
+    <div class="head-side">
+      <span class="pill" data-t="synthetic"></span>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="false">EN</button>
+        <button type="button" data-lang="tr" aria-pressed="false">TR</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="card start" aria-labelledby="start-title">
+    <div>
+      <h2 id="start-title" data-t="chooseTitle"></h2>
+      <fieldset class="scenarios" id="scenarios"><legend data-t="chooseTitle"></legend></fieldset>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn primary" id="start" data-t="start"></button>
+      <button type="button" class="btn secondary" id="refund" disabled data-t="refund"></button>
+      <p class="hint" data-t="refundHint"></p>
+      <p class="error" id="error" role="alert"></p>
+    </div>
+  </section>
+
+  <div id="empty" class="card empty">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>
+    <p data-t="empty"></p>
+  </div>
+
+  <main id="journey" hidden>
+    <section class="card summary" aria-live="polite">
+      <div class="status" id="status"></div>
+      <dl class="facts" id="facts"></dl>
+      <p class="watch" id="watch"></p>
+    </section>
+
+    <div class="checks" id="checks" aria-live="polite"></div>
+
+    <div class="grid">
+      <section class="card">
+        <h2 data-t="timelineTitle"></h2>
+        <ol class="timeline" id="timeline"></ol>
+        <div id="refunds"></div>
+      </section>
+      <div class="books">
+        <section class="card">
+          <h2><span data-t="opsTitle"></span><br><small data-t="opsSub"></small></h2>
+          <div id="operations"></div>
+        </section>
+        <section class="card">
+          <h2><span data-t="ledgerTitle"></span><br><small data-t="ledgerSub"></small></h2>
+          <div id="ledger"></div>
+        </section>
+        <section class="card">
+          <h2><span data-t="providerTitle"></span><br><small data-t="providerSub"></small></h2>
+          <div id="provider"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer data-t="footer"></footer>
+</div>
+
+<script>
+"use strict";
+
+const TEXT = {
+  en: {
+    title: "Payment journey",
+    promise: "Follow one payment through the system. Pick what should go wrong, start it, and compare three separate books: ours, the ledger's and the provider's. The money must never be lost or taken twice.",
+    synthetic: "synthetic data · demo only",
+    chooseTitle: "1 · Choose what goes wrong",
+    start: "Start a 100.00 TRY payment",
+    refund: "Refund 40.00 TRY",
+    refundHint: "A refund is possible once the payment is COMPLETED.",
+    empty: "No payment yet. Choose a scenario and start one.",
+    timelineTitle: "2 · What our service decided",
+    opsTitle: "Our calls to the provider", opsSub: "payment-service",
+    ledgerTitle: "Ledger", ledgerSub: "ledger-service · double entry",
+    providerTitle: "Provider's own books", providerSub: "provider-simulator",
+    footer: "A demonstration project. No real card, bank or payment provider is involved, and it makes no PCI DSS claim.",
+    status: "Status", amount: "Amount", commission: "Commission", card: "Card token", elapsed: "Elapsed", payment: "Payment",
+    moving: "moving", settled: "settled",
+    noOps: "No call yet.", noEntries: "Nothing booked. Money only enters the ledger once it is really taken.",
+    noMovements: "The provider has no record of this payment.",
+    ledgerDown: "The ledger did not answer. Its books are unchanged; this page will ask again.",
+    providerDown: "The provider did not answer.",
+    attempt: "attempt", checksDone: "status queries", declined: "declined",
+    account: "Account", debit: "Debit", credit: "Credit",
+    approved: "approved", forRefund: "for a refund",
+    refundsTitle: "Refunds", commissionBack: "commission returned",
+    refundExplain: {
+      RESERVING: "Asking the ledger to set the money aside first.",
+      REJECTED: "The merchant does not have enough money. The provider was never asked.",
+      REFUNDING: "Asking the provider to send the money back.",
+      REFUND_UNKNOWN: "No answer. Asking what happened.",
+      REFUNDED: "The customer has the money back. The ledger is being told.",
+      COMPLETED: "Refunded and booked.",
+      FAILED: "The provider refused; the reserved money goes back to the merchant.",
+      MANUAL_REVIEW: "A person decides."
+    },
+    notFound: "Payment not found. Demo payments are forgotten when the service restarts.",
+    OK: "OK", FAILED: "FAILED", WAITING: "WAITING", UNKNOWN: "UNKNOWN",
+    checkNames: {
+      "Charged at most once": "Charged at most once",
+      "Every ledger entry balances": "Every ledger entry balances",
+      "Our record matches the provider": "Our record matches the provider",
+      "The ledger matches the provider": "The ledger matches the provider"
+    },
+    waitingNote: "Waiting means the payment is still moving; the books are compared again when it stops.",
+    accounts: { PROVIDER_RECEIVABLE: "Owed by the provider", MERCHANT_PAYABLE: "Owed to the merchant", COMMISSION_REVENUE: "Our commission", REFUND_RESERVE: "Held for refunds", PLATFORM_BANK: "Our bank" },
+    scenarios: {
+      NORMAL: ["Everything works", "Authorize, capture, book."],
+      AUTHORIZE_LOST_RESPONSE: ["Lost answer", "The provider approves, but its answer never comes back."],
+      AUTHORIZE_LOST_REQUEST: ["Lost request", "The request never reaches the provider."],
+      AUTHORIZE_LATE_PROCESSING: ["Late processing", "No answer now; the provider does the work seconds later."],
+      AUTHORIZE_DECLINE: ["Card declined", "The provider says no."],
+      CAPTURE_LOST_RESPONSE: ["Capture answer lost", "The money is taken, but the answer is lost."],
+      CAPTURE_DUPLICATE_RESPONSE: ["Answer arrives twice", "The provider answers the capture twice."],
+      CAPTURE_DECLINE: ["Capture refused", "The money is held, then the provider refuses to take it."]
+    },
+    watch: {
+      NORMAL: "Watch the three books fill in: one authorization, one capture, and one balanced ledger entry.",
+      AUTHORIZE_LOST_RESPONSE: "The service cannot know whether the card was charged, so it does not guess: it waits in AUTHORIZATION_UNKNOWN and asks the provider until it learns the answer. Nothing is sent twice.",
+      AUTHORIZE_LOST_REQUEST: "The provider never saw the request. The service asks, hears \"no such operation\" until the request has expired, and only then calls it FAILED. No money moved.",
+      AUTHORIZE_LATE_PROCESSING: "At first the provider has no record, which does not prove that nothing will happen. The service keeps asking and picks up the late approval.",
+      AUTHORIZE_DECLINE: "A clear no is an answer: the payment ends DECLINED and nothing is booked.",
+      CAPTURE_LOST_RESPONSE: "The capture answer is lost after the money was taken. The service asks instead of capturing again, so the card is charged exactly once.",
+      CAPTURE_DUPLICATE_RESPONSE: "The same answer arrives twice. The second one changes nothing: there is one capture and one ledger entry.",
+      CAPTURE_DECLINE: "The hold on the card must not be left behind: the service voids the authorization, a compensating step, and the payment ends VOIDED. The ledger stays empty."
+    },
+    explain: {
+      AUTHORIZING: "Asking the provider to hold the money.",
+      AUTHORIZATION_UNKNOWN: "No answer. The outcome is unknown, so the service asks instead of retrying.",
+      AUTHORIZED: "The money is held on the card.",
+      CAPTURING: "Asking the provider to take the held money.",
+      CAPTURE_UNKNOWN: "No answer to the capture. Asking what happened.",
+      CAPTURED: "The money is taken. The ledger is told through the outbox.",
+      COMPLETED: "The ledger booked the money. The journey is over.",
+      VOIDING: "Releasing the hold: the compensating step of the saga.",
+      VOID_UNKNOWN: "No answer to the release. Asking what happened.",
+      VOIDED: "The hold is released. No money moved.",
+      DECLINED: "The provider said no. No money moved.",
+      FAILED: "The provider never processed it. No money moved.",
+      MANUAL_REVIEW: "Automation ran out of safe options. A person decides."
+    }
+  },
+  tr: {
+    title: "Ödeme yolculuğu",
+    promise: "Bir ödemeyi sistemin içinde adım adım izleyin. Neyin bozulacağını seçin, ödemeyi başlatın ve birbirinden ayrı üç defteri karşılaştırın: bizimki, muhasebe defteri ve sağlayıcınınki. Para hiçbir zaman kaybolmamalı ve iki kez çekilmemeli.",
+    synthetic: "sentetik veri · yalnızca gösterim",
+    chooseTitle: "1 · Neyin bozulacağını seçin",
+    start: "100,00 TRY ödeme başlat",
+    refund: "40,00 TRY iade et",
+    refundHint: "İade, ödeme COMPLETED olduktan sonra yapılabilir.",
+    empty: "Henüz ödeme yok. Bir senaryo seçip başlatın.",
+    timelineTitle: "2 · Servisimizin verdiği kararlar",
+    opsTitle: "Sağlayıcıya yaptığımız çağrılar", opsSub: "payment-service",
+    ledgerTitle: "Muhasebe defteri", ledgerSub: "ledger-service · çift taraflı kayıt",
+    providerTitle: "Sağlayıcının kendi defteri", providerSub: "provider-simulator",
+    footer: "Bu bir gösterim projesidir. Gerçek kart, banka ya da ödeme sağlayıcısı yoktur ve PCI DSS uyumu iddia etmez.",
+    status: "Durum", amount: "Tutar", commission: "Komisyon", card: "Kart jetonu", elapsed: "Geçen süre", payment: "Ödeme",
+    moving: "sürüyor", settled: "durdu",
+    noOps: "Henüz çağrı yok.", noEntries: "Kayıt yok. Para deftere ancak gerçekten çekildiğinde girer.",
+    noMovements: "Sağlayıcının bu ödemeye ait kaydı yok.",
+    ledgerDown: "Muhasebe servisi cevap vermedi. Defteri değişmedi; sayfa yeniden soracak.",
+    providerDown: "Sağlayıcı cevap vermedi.",
+    attempt: "deneme", checksDone: "durum sorgusu", declined: "reddedildi",
+    account: "Hesap", debit: "Borç", credit: "Alacak",
+    approved: "onaylandı", forRefund: "iade için",
+    refundsTitle: "İadeler", commissionBack: "geri verilen komisyon",
+    refundExplain: {
+      RESERVING: "Önce defterden paranın ayrılması isteniyor.",
+      REJECTED: "İş yerinin bakiyesi yetmiyor. Sağlayıcıya hiç sorulmadı.",
+      REFUNDING: "Sağlayıcıdan parayı geri göndermesi isteniyor.",
+      REFUND_UNKNOWN: "Cevap yok. Ne olduğu soruluyor.",
+      REFUNDED: "Müşteri parasını geri aldı. Defter haberdar ediliyor.",
+      COMPLETED: "İade edildi ve deftere yazıldı.",
+      FAILED: "Sağlayıcı reddetti; ayrılan para iş yerine geri döner.",
+      MANUAL_REVIEW: "Bir insan karar verecek."
+    },
+    notFound: "Ödeme bulunamadı. Servis yeniden başlayınca demo ödemeleri unutulur.",
+    OK: "TAMAM", FAILED: "BOZUK", WAITING: "BEKLİYOR", UNKNOWN: "BİLİNMİYOR",
+    checkNames: {
+      "Charged at most once": "En fazla bir kez çekildi",
+      "Every ledger entry balances": "Her kayıt dengede",
+      "Our record matches the provider": "Bizim kaydımız sağlayıcıyla aynı",
+      "The ledger matches the provider": "Defter sağlayıcıyla aynı"
+    },
+    waitingNote: "Bekliyor: ödeme hâlâ ilerliyor; durduğunda defterler yeniden karşılaştırılır.",
+    accounts: { PROVIDER_RECEIVABLE: "Sağlayıcıdan alacak", MERCHANT_PAYABLE: "İş yerine borç", COMMISSION_REVENUE: "Komisyon geliri", REFUND_RESERVE: "İade için ayrılan", PLATFORM_BANK: "Banka hesabımız" },
+    scenarios: {
+      NORMAL: ["Her şey yolunda", "Yetkilendir, çek, deftere yaz."],
+      AUTHORIZE_LOST_RESPONSE: ["Cevap kayboluyor", "Sağlayıcı onaylıyor ama cevabı geri gelmiyor."],
+      AUTHORIZE_LOST_REQUEST: ["İstek kayboluyor", "İstek sağlayıcıya hiç ulaşmıyor."],
+      AUTHORIZE_LATE_PROCESSING: ["Geç işleme", "Şimdi cevap yok; sağlayıcı işi birkaç saniye sonra yapıyor."],
+      AUTHORIZE_DECLINE: ["Kart reddediliyor", "Sağlayıcı hayır diyor."],
+      CAPTURE_LOST_RESPONSE: ["Çekim cevabı kayboluyor", "Para çekiliyor ama cevap kayboluyor."],
+      CAPTURE_DUPLICATE_RESPONSE: ["Cevap iki kez geliyor", "Sağlayıcı çekime iki kez cevap veriyor."],
+      CAPTURE_DECLINE: ["Çekim reddediliyor", "Para bloke ediliyor, sonra sağlayıcı çekmeyi reddediyor."]
+    },
+    watch: {
+      NORMAL: "Üç defterin dolmasını izleyin: bir yetkilendirme, bir çekim ve dengede bir muhasebe kaydı.",
+      AUTHORIZE_LOST_RESPONSE: "Servis kartın çekilip çekilmediğini bilemez, bu yüzden tahmin etmez: AUTHORIZATION_UNKNOWN durumunda bekler ve cevabı öğrenene kadar sağlayıcıya sorar. Hiçbir şey iki kez gönderilmez.",
+      AUTHORIZE_LOST_REQUEST: "Sağlayıcı isteği hiç görmedi. Servis sorar, isteğin süresi dolana kadar \"böyle bir işlem yok\" cevabını alır ve ancak o zaman FAILED der. Para hareket etmedi.",
+      AUTHORIZE_LATE_PROCESSING: "İlk anda sağlayıcıda kayıt yoktur; bu, hiçbir şey olmayacağını kanıtlamaz. Servis sormaya devam eder ve geç gelen onayı yakalar.",
+      AUTHORIZE_DECLINE: "Açık bir hayır da cevaptır: ödeme DECLINED olur ve deftere hiçbir şey yazılmaz.",
+      CAPTURE_LOST_RESPONSE: "Para çekildikten sonra cevap kayboluyor. Servis yeniden çekmek yerine sorar; kart tam bir kez çekilir.",
+      CAPTURE_DUPLICATE_RESPONSE: "Aynı cevap iki kez gelir. İkincisi hiçbir şeyi değiştirmez: bir çekim, bir muhasebe kaydı.",
+      CAPTURE_DECLINE: "Karttaki bloke açıkta kalmamalı: servis telafi adımı olarak yetkilendirmeyi iptal eder ve ödeme VOIDED olur. Defter boş kalır."
+    },
+    explain: {
+      AUTHORIZING: "Sağlayıcıdan parayı bloke etmesi isteniyor.",
+      AUTHORIZATION_UNKNOWN: "Cevap yok. Sonuç bilinmiyor; servis yeniden denemek yerine soruyor.",
+      AUTHORIZED: "Para kartta bloke edildi.",
+      CAPTURING: "Sağlayıcıdan bloke parayı çekmesi isteniyor.",
+      CAPTURE_UNKNOWN: "Çekime cevap yok. Ne olduğu soruluyor.",
+      CAPTURED: "Para çekildi. Defter, outbox üzerinden haberdar ediliyor.",
+      COMPLETED: "Defter parayı kaydetti. Yolculuk bitti.",
+      VOIDING: "Bloke kaldırılıyor: saga'nın telafi adımı.",
+      VOID_UNKNOWN: "İptale cevap yok. Ne olduğu soruluyor.",
+      VOIDED: "Bloke kaldırıldı. Para hareket etmedi.",
+      DECLINED: "Sağlayıcı hayır dedi. Para hareket etmedi.",
+      FAILED: "Sağlayıcı işlemi hiç yapmadı. Para hareket etmedi.",
+      MANUAL_REVIEW: "Otomasyonun güvenli seçeneği kalmadı. Bir insan karar verecek."
+    }
+  }
+};
+
+const TONE = {
+  COMPLETED: "ok", VOIDED: "ok", DECLINED: "muted", FAILED: "muted", MANUAL_REVIEW: "review",
+  AUTHORIZATION_UNKNOWN: "warn", CAPTURE_UNKNOWN: "warn", VOID_UNKNOWN: "warn",
+  APPROVED: "ok", NOT_PROCESSED: "muted", GAVE_UP: "review", IN_FLIGHT: "warn", PLANNED: "info",
+  REJECTED: "muted", REFUNDED: "ok", REFUND_UNKNOWN: "warn"
+};
+const CHECK_TONE = { OK: "ok", FAILED: "bad", WAITING: "warn", UNKNOWN: "muted" };
+const ICONS = {
+  OK: '<path d="M20 6 9 17l-5-5"/>',
+  FAILED: '<path d="M18 6 6 18M6 6l12 12"/>',
+  WAITING: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  UNKNOWN: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>'
+};
+
+let lang = localStorage.getItem("pp-lang") || ((navigator.language || "en").toLowerCase().startsWith("tr") ? "tr" : "en");
+let scenarios = [];
+let current = null;       // id of the payment on screen
+let currentScenario = null;
+let last = null;          // last journey that was drawn
+let timer = null;
+let quietPolls = 0;
+
+const $ = id => document.getElementById(id);
+const t = key => TEXT[lang][key];
+
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v; else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+function icon(result) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", "20"); s.setAttribute("height", "20");
+  s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2.2");
+  s.setAttribute("stroke-linecap", "round"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = ICONS[result];
+  return s;
+}
+const amount = minor => (minor / 100).toLocaleString(lang === "tr" ? "tr-TR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (minor, currency) => amount(minor) + " " + currency;
+const tone = status => TONE[status] || "info";
+const since = (at, start) => "+" + Math.max(0, Math.round(new Date(at) - new Date(start))).toLocaleString(lang === "tr" ? "tr-TR" : "en-US") + " ms";
+
+function applyLanguage() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
+  document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+  drawScenarios();
+  if (last) draw(last);
+}
+
+function drawScenarios() {
+  const box = $("scenarios");
+  const checked = box.querySelector("input:checked")?.value || "NORMAL";
+  box.querySelectorAll("label").forEach(l => l.remove());
+  for (const s of scenarios) {
+    const [name, text] = t("scenarios")[s.name] || [s.name, s.description];
+    box.append(h("label", { class: "scenario" },
+      h("input", { type: "radio", name: "scenario", value: s.name, checked: s.name === checked }),
+      h("b", {}, name), h("span", {}, text), h("code", {}, s.cardToken)));
+  }
+}
+
+async function start() {
+  const scenario = document.querySelector("input[name=scenario]:checked")?.value || "NORMAL";
+  $("error").textContent = "";
+  $("start").disabled = true;
+  try {
+    const res = await fetch("/demo/payments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario }) });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const { id } = await res.json();
+    current = id; currentScenario = scenario; last = null;
+    history.replaceState(null, "", "#" + id + ":" + scenario);
+    follow();
+  } catch (e) {
+    $("error").textContent = e.message;
+  } finally {
+    $("start").disabled = false;
+  }
+}
+
+async function refund() {
+  $("error").textContent = "";
+  $("refund").disabled = true;
+  const res = await fetch("/demo/payments/" + current + "/refunds", { method: "POST" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    $("error").textContent = body.detail || "HTTP " + res.status;
+  }
+  follow();
+}
+
+function follow() {
+  clearTimeout(timer);
+  quietPolls = 0;
+  poll();
+}
+
+async function poll() {
+  if (!current) return;
+  const id = current;
+  try {
+    const res = await fetch("/demo/payments/" + id);
+    if (res.status === 404) { $("error").textContent = t("notFound"); return; }
+    const journey = await res.json();
+    if (id !== current) return;
+    last = journey;
+    draw(journey);
+    // Keep watching for a few seconds after it settles: the ledger answers through the broker.
+    quietPolls = journey.settled ? quietPolls + 1 : 0;
+  } catch (e) {
+    $("error").textContent = e.message;
+  }
+  if (quietPolls < 8) timer = setTimeout(poll, 400);
+}
+
+function draw(j) {
+  $("empty").hidden = true;
+  $("journey").hidden = false;
+  const p = j.payment;
+
+  const status = $("status");
+  status.className = "status c-" + tone(p.status);
+  status.textContent = p.status;
+
+  const facts = $("facts");
+  facts.replaceChildren(
+    fact(t("payment"), p.id.slice(0, 8) + "…"),
+    fact(t("amount"), money(p.amount, p.currency)),
+    fact(t("commission"), money(p.commission, p.currency)),
+    fact(t("card"), j.cardToken),
+    fact(t("elapsed"), since(j.transitions.at(-1)?.at || p.createdAt, p.createdAt)),
+    h("div", { class: "fact" }, h("dt", {}, t("status")),
+      h("dd", { class: "live " + (j.settled ? "settled c-ok" : "c-warn") }, j.settled ? t("settled") : t("moving"))));
+  $("watch").textContent = t("watch")[currentScenario] || "";
+  $("watch").hidden = !currentScenario;
+  $("refund").disabled = p.status !== "COMPLETED" || p.refundedAmount + 4000 > p.amount;
+
+  $("checks").replaceChildren(...j.checks.map(c => h("div", { class: "check" },
+    h("span", { class: "c-" + CHECK_TONE[c.result] }, icon(c.result)),
+    h("b", {}, t("checkNames")[c.name] || c.name),
+    h("span", { class: "tag c-" + CHECK_TONE[c.result] }, t(c.result)),
+    h("p", {}, explainCheck(c, j.payment.currency)))));
+  if (j.checks.some(c => c.result === "WAITING")) $("checks").append(h("p", { class: "note", style: "grid-column:1/-1;margin:0" }, t("waitingNote")));
+
+  $("timeline").replaceChildren(...j.transitions.map(tr => h("li", { style: "--dot: var(--" + toneVar(tr.to) + ")" },
+    h("div", { class: "t-state c-" + tone(tr.to) }, tr.to),
+    h("div", { class: "t-meta" }, since(tr.at, p.createdAt), tr.from ? "  ·  " + tr.from + " → " + tr.to : ""),
+    tr.reason ? h("div", { class: "t-reason" }, tr.reason) : null,
+    h("div", { class: "t-explain" }, t("explain")[tr.to] || ""))));
+
+  $("refunds").replaceChildren(...(j.refunds.length ? [h("h3", {}, t("refundsTitle")), ...j.refunds.map(r => h("div", { class: "row" },
+    h("div", { class: "row-head" }, h("b", {}, money(r.amount, p.currency)), h("span", { class: "badge bg-" + tone(r.status) }, r.status)),
+    h("div", { class: "row-sub" }, t("commissionBack") + " " + money(r.commissionReturned, p.currency) + (r.reason ? " · " + r.reason : "")),
+    h("div", { class: "t-explain" }, t("refundExplain")[r.status] || "")))] : []));
+
+  $("operations").replaceChildren(...(j.operations.length ? j.operations.map(o => h("div", { class: "row" },
+    h("div", { class: "row-head" }, h("b", {}, o.type + (o.refundId ? " · " + t("forRefund") : "")), h("span", { class: "badge bg-" + tone(o.status) }, o.status)),
+    h("div", { class: "row-sub" }, money(o.amount, p.currency) + " · " + t("attempt") + " " + o.attempt + " · " + o.checks + " " + t("checksDone")
+      + (o.declineCode ? " · " + o.declineCode : "")))) : [h("p", { class: "none" }, t("noOps"))]));
+
+  if (j.ledger === null) {
+    $("ledger").replaceChildren(h("p", { class: "none c-warn" }, t("ledgerDown")));
+  } else if (!j.ledger.length) {
+    $("ledger").replaceChildren(h("p", { class: "none" }, t("noEntries")));
+  } else {
+    $("ledger").replaceChildren(...j.ledger.map(e => h("div", { class: "row" },
+      h("div", { class: "row-head" }, h("b", {}, e.kind), h("span", { class: "row-sub" }, since(e.createdAt, p.createdAt))),
+      h("table", { class: "lines" },
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, t("account")), h("th", { scope: "col" }, t("debit")), h("th", { scope: "col" }, t("credit")))),
+        h("tbody", {}, e.lines.map(l => h("tr", {},
+          h("td", { title: l.account }, t("accounts")[l.account] || l.account),
+          h("td", {}, l.direction === "D" ? amount(l.amount) : ""),
+          h("td", {}, l.direction === "C" ? amount(l.amount) : ""))))))));
+  }
+
+  if (j.provider === null) {
+    $("provider").replaceChildren(h("p", { class: "none c-warn" }, t("providerDown")));
+  } else if (!j.provider.length) {
+    $("provider").replaceChildren(h("p", { class: "none" }, t("noMovements")));
+  } else {
+    $("provider").replaceChildren(...j.provider.map(m => h("div", { class: "row" },
+      h("div", { class: "row-head" }, h("b", {}, m.type),
+        h("span", { class: "badge bg-" + (m.approved ? "ok" : "muted") }, m.approved ? t("approved") : t("declined") + " · " + m.declineCode)),
+      h("div", { class: "row-sub" }, money(m.amount, m.currency) + " · " + since(m.processedAt, p.createdAt)))));
+  }
+}
+
+function explainCheck(c, currency) {
+  const f = c.facts, tr = lang === "tr", m = v => money(v, currency);
+  if (c.result === "UNKNOWN") return tr ? "Defterlerden biri cevap vermedi; sonuç bilinmiyor." : "A book did not answer, so the result is not known.";
+  switch (c.name) {
+    case "Charged at most once":
+      return tr ? `Sağlayıcı parayı ${f.captures} kez çekti.` : `The provider took the money ${f.captures} time(s).`;
+    case "Every ledger entry balances":
+      return tr ? `${f.entries} kayıt, ${f.unbalanced} tanesi dengesiz. Her kayıtta borç toplamı alacak toplamına eşit olmalı.`
+                : `${f.entries} entries, ${f.unbalanced} unbalanced. In every entry debits must equal credits.`;
+    case "Our record matches the provider": {
+      const said = (charged, refunded) => tr ? (charged ? "çekildi" : "çekilmedi") + (refunded ? ", iade " + m(refunded) : "")
+                                              : (charged ? "charged" : "not charged") + (refunded ? ", refunded " + m(refunded) : "");
+      return tr ? `Biz: ${said(f.weCharged, f.weRefunded)}. Sağlayıcı: ${said(f.providerCharged, f.providerRefunded)}.`
+                : `We say ${said(f.weCharged, f.weRefunded)}. The provider says ${said(f.providerCharged, f.providerRefunded)}.`;
+    }
+    case "The ledger matches the provider":
+      return tr ? `Defter sağlayıcıdan ${m(f.booked)} bekliyor; sağlayıcıda net ${m(f.moved)} hareket var.`
+                : `The ledger expects ${m(f.booked)} from the provider; the provider moved ${m(f.moved)} net.`;
+    default:
+      return c.detail;
+  }
+}
+
+function fact(label, value) {
+  return h("div", { class: "fact" }, h("dt", {}, label), h("dd", {}, value));
+}
+function toneVar(status) {
+  return { ok: "ok", warn: "warn", bad: "bad", info: "info", review: "review", muted: "text-3" }[tone(status)];
+}
+
+document.querySelectorAll("[data-lang]").forEach(b => b.addEventListener("click", () => {
+  lang = b.dataset.lang; localStorage.setItem("pp-lang", lang); applyLanguage();
+}));
+$("start").addEventListener("click", start);
+$("refund").addEventListener("click", refund);
+
+(async function init() {
+  scenarios = await fetch("/demo/scenarios").then(r => r.json());
+  applyLanguage();
+  const [id, scenario] = location.hash.slice(1).split(":");
+  if (id) { current = id; currentScenario = scenario || null; follow(); }
+})();
+</script>
+</body>
+</html>
