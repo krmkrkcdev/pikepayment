@@ -28,6 +28,8 @@ public class FakeLedger implements LedgerClient {
     public volatile Mode mode = Mode.ANSWER;
     private final Map<String, String> booked = new HashMap<>();
     private final Map<UUID, Long> balances = new HashMap<>();
+    /** What the captures of each payment credited to the wallet merchant. */
+    private final Map<UUID, Long> captured = new HashMap<>();
     private final List<Line> lines = new ArrayList<>();
     private final Clock clock;
     public int calls;
@@ -40,6 +42,7 @@ public class FakeLedger implements LedgerClient {
         mode = Mode.ANSWER;
         booked.clear();
         balances.clear();
+        captured.clear();
         lines.clear();
         calls = 0;
     }
@@ -49,6 +52,11 @@ public class FakeLedger implements LedgerClient {
         move("gift:" + UUID.randomUUID(), "TOP_UP", null, user, amount);
     }
 
+    /** The payment service booked the capture of a payment to the wallet merchant. */
+    public synchronized void capture(UUID paymentId, long amount) {
+        captured.put(paymentId, amount);
+    }
+
     public synchronized int entries(String prefix) {
         return (int) booked.keySet().stream().filter(r -> r.startsWith(prefix)).count();
     }
@@ -56,6 +64,22 @@ public class FakeLedger implements LedgerClient {
     @Override
     public synchronized Result transfer(UUID transferId, UUID from, UUID to, String currency, long amount) {
         return book("transfer:" + transferId, "TRANSFER", from, to, amount);
+    }
+
+    @Override
+    public synchronized Result creditTopUp(UUID paymentId, UUID walletMerchant, UUID user, String currency, long amount) {
+        if (mode == Mode.ANSWER || mode == Mode.LOSE_ANSWER) {
+            if (captured.getOrDefault(paymentId, 0L) < amount) {
+                calls++;
+                return Result.REFUSED;
+            }
+        }
+        return book("top-up:" + paymentId, "TOP_UP", null, user, amount);
+    }
+
+    @Override
+    public synchronized Result withdraw(UUID withdrawalId, UUID user, String currency, long amount) {
+        return book("withdrawal:" + withdrawalId, "WITHDRAWAL", user, null, amount);
     }
 
     @Override

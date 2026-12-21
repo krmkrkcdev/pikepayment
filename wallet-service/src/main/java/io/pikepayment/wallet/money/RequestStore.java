@@ -16,7 +16,7 @@ public class RequestStore {
 
     private static final String COLUMNS = """
             id, type, user_id, counterparty_id, amount, currency, note, idempotency_key, fingerprint, status, reason,
-            attempts, next_attempt_at, created_at, updated_at""";
+            attempts, next_attempt_at, created_at, updated_at, card_token, payment_id""";
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -30,11 +30,11 @@ public class RequestStore {
     public boolean insert(MoneyRequest r) {
         return jdbc.update("""
                 INSERT INTO money_request (id, type, user_id, counterparty_id, amount, currency, note, idempotency_key, fingerprint,
-                                           status, attempts, next_attempt_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)
+                                           status, attempts, next_attempt_at, created_at, updated_at, card_token)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
                 ON CONFLICT (user_id, idempotency_key) DO NOTHING""",
                 r.id(), r.type().name(), r.userId(), r.counterpartyId(), r.amount(), r.currency(), r.note(), r.idempotencyKey(),
-                r.fingerprint(), r.attempts(), ts(r.nextAttemptAt()), ts(r.createdAt()), ts(r.updatedAt())) == 1;
+                r.fingerprint(), r.attempts(), ts(r.nextAttemptAt()), ts(r.createdAt()), ts(r.updatedAt()), r.cardToken()) == 1;
     }
 
     public Optional<MoneyRequest> get(UUID id) {
@@ -44,6 +44,15 @@ public class RequestStore {
     public Optional<MoneyRequest> byKey(UUID userId, String key) {
         return jdbc.query("SELECT " + COLUMNS + " FROM money_request WHERE user_id = ? AND idempotency_key = ?",
                 RequestStore::map, userId, key).stream().findFirst();
+    }
+
+    public Optional<MoneyRequest> byPayment(UUID paymentId) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM money_request WHERE payment_id = ?", RequestStore::map, paymentId).stream().findFirst();
+    }
+
+    /** Set once: the payment service gives the same payment for the same key, so it cannot change. */
+    public void setPayment(UUID id, UUID paymentId) {
+        jdbc.update("UPDATE money_request SET payment_id = ? WHERE id = ? AND payment_id IS NULL", paymentId, id);
     }
 
     /** What a user sent and what was sent to them, newest first. */
@@ -88,6 +97,7 @@ public class RequestStore {
                 rs.getObject("user_id", UUID.class), rs.getObject("counterparty_id", UUID.class), rs.getLong("amount"),
                 rs.getString("currency"), rs.getString("note"), rs.getString("idempotency_key"), rs.getString("fingerprint"),
                 MoneyRequest.Status.valueOf(rs.getString("status")), rs.getString("reason"), rs.getInt("attempts"),
-                instant(rs, "next_attempt_at"), instant(rs, "created_at"), instant(rs, "updated_at"));
+                instant(rs, "next_attempt_at"), instant(rs, "created_at"), instant(rs, "updated_at"), rs.getString("card_token"),
+                rs.getObject("payment_id", UUID.class));
     }
 }

@@ -22,6 +22,11 @@ public interface LedgerClient {
 
     Result transfer(UUID transferId, UUID from, UUID to, String currency, long amount);
 
+    /** Moves a captured card payment of the wallet merchant into the user's wallet. Once per payment. */
+    Result creditTopUp(UUID paymentId, UUID walletMerchant, UUID user, String currency, long amount);
+
+    Result withdraw(UUID withdrawalId, UUID user, String currency, long amount);
+
     Optional<Long> balance(UUID user, String currency);
 
     /** Newest first. */
