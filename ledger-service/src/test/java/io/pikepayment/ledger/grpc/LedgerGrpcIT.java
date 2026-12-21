@@ -117,6 +117,26 @@ class LedgerGrpcIT extends PostgresTest {
         assertThat(wallet(alice)).isEqualTo(400);
     }
 
+    @Test
+    void aTopUpNeedsACapturedPaymentBehindIt() {
+        UUID walletMerchant = UUID.randomUUID();
+        UUID payment = UUID.randomUUID();
+        String alice = UUID.randomUUID().toString();
+        var topUp = CreditTopUpRequest.newBuilder().setPaymentId(payment.toString()).setWalletMerchantId(walletMerchant.toString())
+                .setUserId(alice).setCurrency("TRY").setAmount(1_000).build();
+        assertThatThrownBy(() -> client.creditTopUp(topUp))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION));
+
+        // Money the wallet merchant got from another payment does not count either.
+        ledger.post(Entries.capture(UUID.randomUUID(), UUID.randomUUID(), walletMerchant, Currency.TRY, 5_000, 0));
+        assertThatThrownBy(() -> client.creditTopUp(topUp)).isInstanceOf(StatusRuntimeException.class);
+
+        ledger.post(Entries.capture(UUID.randomUUID(), payment, walletMerchant, Currency.TRY, 1_000, 0));
+        assertThatThrownBy(() -> client.creditTopUp(topUp.toBuilder().setAmount(1_001).build())).isInstanceOf(StatusRuntimeException.class);
+        client.creditTopUp(topUp);
+        assertThat(wallet(alice)).isEqualTo(1_000);
+    }
+
     private long wallet(String user) {
         return client.getWallet(GetWalletRequest.newBuilder().setUserId(user).setCurrency("TRY").build()).getBalance();
     }

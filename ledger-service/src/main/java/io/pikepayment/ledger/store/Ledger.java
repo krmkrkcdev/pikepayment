@@ -100,6 +100,14 @@ public class Ledger {
     public record WalletLine(String reference, String kind, Instant createdAt, long amount, long balanceAfter) {
     }
 
+    /** What the captures of one payment credited to an account. A top-up may move at most this much into a wallet. */
+    public long capturedFor(UUID paymentId, Account account) {
+        return jdbc.queryForObject("""
+                SELECT coalesce(sum(p.amount), 0)::bigint FROM posting p JOIN journal_entry e ON e.id = p.entry_id
+                WHERE e.payment_id = ? AND e.kind = 'CAPTURE' AND p.account_id = ? AND p.direction = 'C'""",
+                Long.class, paymentId, account.id());
+    }
+
     /** The newest entries of one account, each with the balance right after it. */
     public List<WalletLine> history(Account account, int limit) {
         return jdbc.query("""

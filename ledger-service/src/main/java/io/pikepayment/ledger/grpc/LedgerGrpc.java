@@ -98,8 +98,16 @@ public class LedgerGrpc extends LedgerServiceGrpc.LedgerServiceImplBase {
     @Override
     public void creditTopUp(CreditTopUpRequest r, StreamObserver<CreditTopUpResponse> response) {
         answer(response, () -> {
-            ledger.post(Entries.topUp(UUID.fromString(r.getPaymentId()), UUID.fromString(r.getWalletMerchantId()),
-                    UUID.fromString(r.getUserId()), Currency.valueOf(r.getCurrency()), r.getAmount()));
+            UUID paymentId = UUID.fromString(r.getPaymentId());
+            UUID walletMerchant = UUID.fromString(r.getWalletMerchantId());
+            Currency currency = Currency.valueOf(r.getCurrency());
+            // Money only enters a wallet behind a captured card payment, never because a caller says so.
+            Account payable = Account.merchant(AccountType.MERCHANT_PAYABLE, walletMerchant, currency);
+            long captured = ledger.capturedFor(paymentId, payable);
+            if (captured < r.getAmount()) {
+                throw new InsufficientBalanceException(payable, captured, r.getAmount());
+            }
+            ledger.post(Entries.topUp(paymentId, walletMerchant, UUID.fromString(r.getUserId()), currency, r.getAmount()));
             return CreditTopUpResponse.getDefaultInstance();
         });
     }

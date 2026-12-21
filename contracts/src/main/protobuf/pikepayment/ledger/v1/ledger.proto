@@ -24,6 +24,7 @@ service LedgerService {
 
   // Wallets. A wallet is an account the ledger owes to one user; it never goes below zero.
   // Moves a captured card payment of the wallet merchant into a user's wallet, once per payment.
+  // FAILED_PRECONDITION when no capture of that payment backs the amount.
   rpc CreditTopUp(CreditTopUpRequest) returns (CreditTopUpResponse);
   rpc Transfer(TransferRequest) returns (TransferResponse);
   rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
