@@ -23,11 +23,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -85,9 +88,14 @@ public class DemoController {
     private final JsonMapper json;
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
     private volatile Merchant merchant;
+    /** Merchants whose payments the page may show besides its own, such as the wallet's top-ups. */
+    private final Set<UUID> visibleMerchants;
 
     public DemoController(Payments payments, Refunds refunds, PaymentStore store, RefundStore refundStore, LedgerClient ledger,
-                          ProviderBooksReader providerBooks, JsonMapper json) {
+                          ProviderBooksReader providerBooks, JsonMapper json,
+                          @Value("${payment.demo.visible-merchants:}") String visibleMerchants) {
+        this.visibleMerchants = Arrays.stream(visibleMerchants.split(",")).map(String::strip).filter(s -> !s.isEmpty())
+                .map(UUID::fromString).collect(Collectors.toUnmodifiableSet());
         this.payments = payments;
         this.refunds = refunds;
         this.store = store;
@@ -142,7 +150,7 @@ public class DemoController {
 
     @GetMapping("/payments/{id}")
     public Journey journey(@PathVariable UUID id) {
-        Payment payment = store.payment(id).filter(p -> p.merchantId().equals(merchant().id()))
+        Payment payment = store.payment(id).filter(p -> p.merchantId().equals(merchant().id()) || visibleMerchants.contains(p.merchantId()))
                 .orElseThrow(Payments.NotFoundException::new);
         List<OperationTrace> operations = store.operationsOf(id);
         List<Refund> paymentRefunds = refundStore.ofPayment(id);

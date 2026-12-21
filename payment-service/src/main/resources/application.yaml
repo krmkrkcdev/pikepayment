@@ -90,6 +90,8 @@ payment:
   # A page that shows the journey of a payment, on /demo. It needs no login, so production refuses it.
   demo:
     enabled: ${DEMO_ENABLED:false}
+    # Other merchants whose payments the page may show, comma separated; demo.sh adds the wallet's.
+    visible-merchants: ${DEMO_VISIBLE_MERCHANTS:}
   recovery:
     poll-interval: 500ms
     first-check: 1s
