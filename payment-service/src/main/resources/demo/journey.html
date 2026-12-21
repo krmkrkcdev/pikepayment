@@ -214,7 +214,7 @@ const TEXT = {
     providerDown: "The provider did not answer.",
     attempt: "attempt", checksDone: "status queries", declined: "declined",
     account: "Account", debit: "Debit", credit: "Credit",
-    approved: "approved", forRefund: "for a refund",
+    approved: "approved",
     refundsTitle: "Refunds", commissionBack: "commission returned",
     refundExplain: {
       RESERVING: "Asking the ledger to set the money aside first.",
@@ -294,7 +294,7 @@ const TEXT = {
     providerDown: "Sağlayıcı cevap vermedi.",
     attempt: "deneme", checksDone: "durum sorgusu", declined: "reddedildi",
     account: "Hesap", debit: "Borç", credit: "Alacak",
-    approved: "onaylandı", forRefund: "iade için",
+    approved: "onaylandı",
     refundsTitle: "İadeler", commissionBack: "geri verilen komisyon",
     refundExplain: {
       RESERVING: "Önce defterden paranın ayrılması isteniyor.",
@@ -368,7 +368,8 @@ const ICONS = {
   UNKNOWN: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>'
 };
 
-let lang = localStorage.getItem("pp-lang") || ((navigator.language || "en").toLowerCase().startsWith("tr") ? "tr" : "en");
+const asked = new URLSearchParams(location.search).get("lang");
+let lang = TEXT[asked] ? asked : localStorage.getItem("pp-lang") || ((navigator.language || "en").toLowerCase().startsWith("tr") ? "tr" : "en");
 let scenarios = [];
 let current = null;       // id of the payment on screen
 let currentScenario = null;
@@ -515,7 +516,7 @@ function draw(j) {
     h("div", { class: "t-explain" }, t("refundExplain")[r.status] || "")))] : []));
 
   $("operations").replaceChildren(...(j.operations.length ? j.operations.map(o => h("div", { class: "row" },
-    h("div", { class: "row-head" }, h("b", {}, o.type + (o.refundId ? " · " + t("forRefund") : "")), h("span", { class: "badge bg-" + tone(o.status) }, o.status)),
+    h("div", { class: "row-head" }, h("b", {}, o.type), h("span", { class: "badge bg-" + tone(o.status) }, o.status)),
     h("div", { class: "row-sub" }, money(o.amount, p.currency) + " · " + t("attempt") + " " + o.attempt + " · " + o.checks + " " + t("checksDone")
       + (o.declineCode ? " · " + o.declineCode : "")))) : [h("p", { class: "none" }, t("noOps"))]));
 
@@ -585,9 +586,18 @@ $("refund").addEventListener("click", refund);
 (async function init() {
   scenarios = await fetch("/demo/scenarios").then(r => r.json());
   applyLanguage();
-  const [id, scenario] = location.hash.slice(1).split(":");
-  if (id) { current = id; currentScenario = scenario || null; follow(); }
+  openFromAddress();
 })();
+
+/** The address names the payment on screen, so a link or a reload shows the same payment. */
+function openFromAddress() {
+  const [id, scenario] = location.hash.slice(1).split(":");
+  if (!id || id === current) return;
+  current = id; currentScenario = scenario || null; last = null;
+  $("error").textContent = "";
+  follow();
+}
+window.addEventListener("hashchange", openFromAddress);
 </script>
 </body>
 </html>
