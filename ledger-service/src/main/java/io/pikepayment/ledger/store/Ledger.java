@@ -96,6 +96,33 @@ public class Ledger {
         return List.copyOf(entries.values());
     }
 
+    /** @param amount what the entry did to the wallet: positive for money in, negative for money out */
+    public record WalletLine(String reference, String kind, Instant createdAt, long amount, long balanceAfter) {
+    }
+
+    /** What the captures of one payment credited to an account. A top-up may move at most this much into a wallet. */
+    public long capturedFor(UUID paymentId, Account account) {
+        return jdbc.queryForObject("""
+                SELECT coalesce(sum(p.amount), 0)::bigint FROM posting p JOIN journal_entry e ON e.id = p.entry_id
+                WHERE e.payment_id = ? AND e.kind = 'CAPTURE' AND p.account_id = ? AND p.direction = 'C'""",
+                Long.class, paymentId, account.id());
+    }
+
+    /** The newest entries of one account, each with the balance right after it. */
+    public List<WalletLine> history(Account account, int limit) {
+        return jdbc.query("""
+                SELECT reference, kind, created_at, delta, balance_after FROM (
+                    SELECT e.id, e.reference, e.kind, e.created_at,
+                           CASE WHEN p.direction = ? THEN p.amount ELSE -p.amount END AS delta,
+                           sum(CASE WHEN p.direction = ? THEN p.amount ELSE -p.amount END)
+                               OVER (ORDER BY e.created_at, e.id, p.line_no) AS balance_after
+                    FROM posting p JOIN journal_entry e ON e.id = p.entry_id
+                    WHERE p.account_id = ?) h
+                ORDER BY created_at DESC, id DESC LIMIT ?""",
+                (rs, n) -> new WalletLine(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant(), rs.getLong(4), rs.getLong(5)),
+                account.type().normalSide().code(), account.type().normalSide().code(), account.id(), limit);
+    }
+
     public long balance(Account account) {
         return jdbc.queryForObject("SELECT coalesce(sum(balance), 0)::bigint FROM account_balance WHERE account_id = ?",
                 Long.class, account.id());

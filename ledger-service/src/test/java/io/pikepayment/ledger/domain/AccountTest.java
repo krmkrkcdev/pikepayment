@@ -23,9 +23,16 @@ class AccountTest {
     }
 
     @Test
-    void onlyMerchantMoneyMustNotGoBelowZero() {
+    void onlyMoneyWeOweSomebodyMustNotGoBelowZero() {
         assertThat(AccountType.values()).filteredOn(AccountType::neverNegative)
-                .containsExactlyInAnyOrder(AccountType.MERCHANT_PAYABLE, AccountType.REFUND_RESERVE);
+                .containsExactlyInAnyOrder(AccountType.MERCHANT_PAYABLE, AccountType.REFUND_RESERVE, AccountType.WALLET);
+    }
+
+    @Test
+    void aWalletBelongsToOneUser() {
+        UUID user = UUID.randomUUID();
+        assertThat(Account.wallet(user, Currency.TRY).code()).isEqualTo("WALLET:" + user + ":TRY");
+        assertThat(Account.wallet(user, Currency.TRY)).isNotEqualTo(Account.wallet(UUID.randomUUID(), Currency.TRY));
     }
 
     @Test

@@ -41,7 +41,7 @@ public class LedgerAudit {
                             HAVING sum(CASE direction WHEN 'D' THEN amount ELSE -amount END) <> 0) u),
                        (SELECT count(*) FROM derived d LEFT JOIN stored s ON s.account_id = d.id
                             WHERE d.balance <> coalesce(s.balance, 0)),
-                       (SELECT count(*) FROM derived WHERE type IN ('MERCHANT_PAYABLE', 'REFUND_RESERVE') AND balance < 0)""",
+                       (SELECT count(*) FROM derived WHERE type IN ('MERCHANT_PAYABLE', 'REFUND_RESERVE', 'WALLET') AND balance < 0)""",
                 (rs, n) -> new Result(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)));
     }
 }

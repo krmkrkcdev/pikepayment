@@ -54,6 +54,33 @@ public final class Entries {
                 credit(Account.platform(PLATFORM_BANK, currency), amount)));
     }
 
+    /**
+     * A card payment to the wallet merchant has been captured: its money moves from what we owe the wallet merchant
+     * into the user's wallet. Belongs to the payment, so it shows up next to the capture.
+     */
+    public static JournalEntry topUp(UUID paymentId, UUID walletMerchantId, UUID userId, Currency currency, long amount) {
+        return JournalEntry.of("top-up:" + paymentId, EntryKind.TOP_UP, paymentId, List.of(
+                debit(Account.merchant(MERCHANT_PAYABLE, walletMerchantId, currency), amount),
+                credit(Account.wallet(userId, currency), amount)));
+    }
+
+    /** From one wallet to another. The sender's wallet cannot go below zero. */
+    public static JournalEntry transfer(UUID transferId, UUID fromUser, UUID toUser, Currency currency, long amount) {
+        if (fromUser.equals(toUser)) {
+            throw new IllegalArgumentException("a transfer needs two different wallets");
+        }
+        return JournalEntry.of("transfer:" + transferId, EntryKind.TRANSFER, null, List.of(
+                debit(Account.wallet(fromUser, currency), amount),
+                credit(Account.wallet(toUser, currency), amount)));
+    }
+
+    /** The user takes money out to their bank: it leaves through our bank account. */
+    public static JournalEntry withdrawal(UUID withdrawalId, UUID userId, Currency currency, long amount) {
+        return JournalEntry.of("withdrawal:" + withdrawalId, EntryKind.WITHDRAWAL, null, List.of(
+                debit(Account.wallet(userId, currency), amount),
+                credit(Account.platform(PLATFORM_BANK, currency), amount)));
+    }
+
     private static void requireCommission(long amount, long commission) {
         if (commission < 0 || commission > amount) {
             throw new IllegalArgumentException("commission " + commission + " is not within 0.." + amount);

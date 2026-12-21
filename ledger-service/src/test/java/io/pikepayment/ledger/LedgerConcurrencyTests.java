@@ -65,6 +65,47 @@ abstract class LedgerConcurrencyTests extends PostgresTest {
         assertThat(audit.run().clean()).isTrue();
     }
 
+    @Test
+    void concurrentTransfersNeverOverdrawAWallet() throws Exception {
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        fundWallet(alice, 1_000);
+        // 1000 in Alice's wallet, 16 x 150 requested: exactly six can succeed.
+        List<Boolean> results = inParallel(THREADS, i -> {
+            try {
+                return ledger.post(Entries.transfer(UUID.randomUUID(), alice, bob, Currency.TRY, 150));
+            } catch (InsufficientBalanceException e) {
+                return false;
+            }
+        });
+        assertThat(results).filteredOn(r -> r).hasSize(6);
+        assertThat(ledger.balance(Account.wallet(alice, Currency.TRY))).isEqualTo(100);
+        assertThat(ledger.balance(Account.wallet(bob, Currency.TRY))).isEqualTo(900);
+        assertThat(audit.run().clean()).isTrue();
+    }
+
+    @Test
+    void transfersInBothDirectionsAtOnceDoNotDeadlock() throws Exception {
+        UUID alice = UUID.randomUUID();
+        UUID bob = UUID.randomUUID();
+        fundWallet(alice, 500);
+        fundWallet(bob, 500);
+        List<Boolean> results = inParallel(THREADS, i -> i % 2 == 0
+                ? ledger.post(Entries.transfer(UUID.randomUUID(), alice, bob, Currency.TRY, 10))
+                : ledger.post(Entries.transfer(UUID.randomUUID(), bob, alice, Currency.TRY, 10)));
+        assertThat(results).containsOnly(true);
+        assertThat(ledger.balance(Account.wallet(alice, Currency.TRY)) + ledger.balance(Account.wallet(bob, Currency.TRY))).isEqualTo(1_000);
+        assertThat(audit.run().clean()).isTrue();
+    }
+
+    /** A captured card payment of the wallet merchant, moved into the wallet. */
+    private void fundWallet(UUID user, long amount) {
+        UUID walletMerchant = UUID.randomUUID();
+        UUID payment = UUID.randomUUID();
+        ledger.post(Entries.capture(UUID.randomUUID(), payment, walletMerchant, Currency.TRY, amount, 0));
+        ledger.post(Entries.topUp(payment, walletMerchant, user, Currency.TRY, amount));
+    }
+
     /**
      * Property-based test: random business events from several threads, then the invariants.
      * The seed is in the test name; run with -Dproperty.seed=N to repeat a failure.
