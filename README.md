@@ -14,7 +14,8 @@ Fault-tolerant payment infrastructure in Java. One claim, and everything here se
 | Payment flow, idempotency, resolution of unknown outcomes | done |
 | Refunds, payouts and balances over gRPC, signed webhooks | done |
 | RabbitMQ saga with outbox, inbox and dead letters | written; the tests that need a real broker have not been run yet |
-| Reconciliation, tracing, load and chaos tests, Kubernetes | planned |
+| Reconciliation with the provider's settlement file: [1 million lines in 15 seconds](docs/adr/0011-reconciliation.md), restartable | done |
+| Tracing, load and chaos tests, Kubernetes | planned |
 
 ## Run the tests
 

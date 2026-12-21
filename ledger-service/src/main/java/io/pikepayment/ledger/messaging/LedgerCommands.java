@@ -15,6 +15,7 @@ import io.pikepayment.ledger.domain.EntryKind;
 import io.pikepayment.ledger.domain.ReferenceConflictException;
 import io.pikepayment.ledger.store.Ledger;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -64,14 +65,16 @@ public class LedgerCommands {
 
     private void postCapture(PostCapture c) {
         ledger.post(Entries.capture(UUID.fromString(c.getOperationId()), UUID.fromString(c.getPaymentId()),
-                UUID.fromString(c.getMerchantId()), Currency.valueOf(c.getCurrency()), c.getAmount(), c.getCommission()));
+                UUID.fromString(c.getMerchantId()), Currency.valueOf(c.getCurrency()), c.getAmount(), c.getCommission())
+                .processedAt(Instant.ofEpochMilli(c.getProcessedAt())));
         answer(LedgerEvent.newBuilder().setCapturePosted(
                 CapturePosted.newBuilder().setOperationId(c.getOperationId()).setPaymentId(c.getPaymentId())));
     }
 
     private void postRefund(PostRefund c) {
         ledger.post(Entries.refund(UUID.fromString(c.getRefundId()), UUID.fromString(c.getPaymentId()),
-                UUID.fromString(c.getMerchantId()), Currency.valueOf(c.getCurrency()), c.getAmount(), c.getCommission()));
+                UUID.fromString(c.getMerchantId()), Currency.valueOf(c.getCurrency()), c.getAmount(), c.getCommission())
+                .processedAt(Instant.ofEpochMilli(c.getProcessedAt())));
         answer(LedgerEvent.newBuilder().setRefundPosted(
                 RefundPosted.newBuilder().setRefundId(c.getRefundId()).setPaymentId(c.getPaymentId())));
     }

@@ -10,3 +10,4 @@ Her bölüm tek bir soruyu cevaplar ve önce resmi gösterir. Sırayla okunabili
 | [4. RabbitMQ, outbox ve saga](04-rabbitmq-ve-saga.md) | İki servis, ortak transaction olmadan nasıl anlaşıyor? |
 | [5. gRPC ve iade](05-grpc-ve-iade.md) | Cevabı hemen gereken soruyu nasıl soruyoruz? |
 | [6. Webhook](06-webhook.md) | Mağazaya güvenle nasıl haber veriyoruz? |
+| [7. Mutabakat ve Spring Batch](07-mutabakat.md) | Defterimizin doğru olduğunu kim kontrol ediyor? |

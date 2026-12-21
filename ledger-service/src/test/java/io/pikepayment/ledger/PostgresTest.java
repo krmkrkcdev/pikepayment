@@ -8,7 +8,7 @@ import org.testcontainers.utility.MountableFile;
 
 /** One PostgreSQL for all tests of the module, with the same roles and grants as in production. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
-        properties = {"spring.grpc.server.port=0", "messaging.relay-enabled=false", "spring.rabbitmq.listener.simple.auto-startup=false"})
+        properties = {"spring.grpc.server.port=0", "messaging.relay-enabled=false", "reconciliation.enabled=false", "spring.rabbitmq.listener.simple.auto-startup=false"})
 public abstract class PostgresTest {
 
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")

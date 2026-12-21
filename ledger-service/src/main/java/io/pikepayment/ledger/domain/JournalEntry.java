@@ -1,5 +1,6 @@
 package io.pikepayment.ledger.domain;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -12,8 +13,9 @@ import java.util.UUID;
  *
  * @param reference idempotency key of the event, for example {@code capture:<operation id>}
  * @param reverses  reference of the entry that this one cancels, or null
+ * @param processedAt when the provider moved the money, or null if it was not involved
  */
-public record JournalEntry(String reference, EntryKind kind, UUID paymentId, String reverses, List<Posting> postings) {
+public record JournalEntry(String reference, EntryKind kind, UUID paymentId, String reverses, Instant processedAt, List<Posting> postings) {
 
     public JournalEntry {
         postings = List.copyOf(postings);
@@ -31,7 +33,11 @@ public record JournalEntry(String reference, EntryKind kind, UUID paymentId, Str
     }
 
     public static JournalEntry of(String reference, EntryKind kind, UUID paymentId, List<Posting> postings) {
-        return new JournalEntry(reference, kind, paymentId, null, postings);
+        return new JournalEntry(reference, kind, paymentId, null, null, postings);
+    }
+
+    public JournalEntry processedAt(Instant time) {
+        return new JournalEntry(reference, kind, paymentId, reverses, time, postings);
     }
 
     /** The same lines with the sides swapped. This is the only way to correct the ledger. */
@@ -40,6 +46,6 @@ public record JournalEntry(String reference, EntryKind kind, UUID paymentId, Str
         for (Posting p : postings) {
             swapped.add(new Posting(p.account(), p.direction().opposite(), p.amount()));
         }
-        return new JournalEntry(reversalReference, reversalKind, paymentId, reference, swapped);
+        return new JournalEntry(reversalReference, reversalKind, paymentId, reference, null, swapped);
     }
 }

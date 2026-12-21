@@ -1,14 +1,18 @@
 package io.pikepayment.simulator;
 
+import java.io.PrintWriter;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** What the provider believes happened. The chaos run compares our books with these. */
 @Repository
@@ -68,6 +72,28 @@ public class ProviderBooks {
                             GROUP BY type, business_ref HAVING count(*) > 1) d)
                 FROM provider_transaction WHERE approved""",
                 (rs, n) -> new Audit(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5), rs.getLong(6)));
+    }
+
+    /** The file that a provider would send after the end of a day (UTC). Streamed, because a day can be long. */
+    @Transactional(readOnly = true)
+    public void writeSettlement(LocalDate day, PrintWriter out) {
+        OffsetDateTime start = day.atStartOfDay().atOffset(ZoneOffset.UTC);
+        long[] lines = {0};
+        out.print("HEADER," + day + "\n");
+        jdbc.query(connection -> {
+            PreparedStatement statement = connection.prepareStatement("""
+                    SELECT id, type, CASE type WHEN 'REFUND' THEN business_ref ELSE operation_ref END, amount, currency
+                    FROM provider_transaction WHERE approved AND type IN ('CAPTURE', 'REFUND') AND processed_at >= ? AND processed_at < ?
+                    ORDER BY processed_at""");
+            statement.setFetchSize(1_000);
+            statement.setObject(1, start);
+            statement.setObject(2, start.plusDays(1));
+            return statement;
+        }, rs -> {
+            out.print(rs.getString(1) + "," + rs.getString(2) + "," + rs.getString(3) + "," + rs.getLong(4) + "," + rs.getString(5) + "\n");
+            lines[0]++;
+        });
+        out.print("TRAILER," + lines[0] + "\n");
     }
 
     private static Result map(ResultSet rs, int row) throws SQLException {
