@@ -63,6 +63,18 @@ Docker ve JDK 21 gerekir.
 ./demo.sh
 ```
 
+### Bir ödemeyi izlemek
+
+```bash
+./demo.sh --journey
+```
+
+Ardından http://localhost:18081/demo adresini açın. Neyin bozulacağını seçin (kaybolan cevap, kaybolan istek, geç işleme, reddedilen çekim ve dört senaryo daha), ödemeyi başlatın ve canlı izleyin. Ekran birbirinden ayrı üç defteri yan yana koyar: bizim durum geçişlerimiz ve sağlayıcıya çağrılarımız, çift taraflı muhasebe defteri ve sağlayıcının kendi kayıtları. Dört kontrol bunları karşılaştırır. Gerçek servislerle çalıştırıldığında sekiz senaryonun sekizinde de bütün kontroller geçti. Ayrıntılar [rehberin 11. bölümünde](docs/tr/11-odeme-yolculugu.md).
+
+![Kaybolan bir cevaptan ve iadeden sonra ödeme yolculuğu ekranı](docs/images/journey.png)
+
+Ekran giriş istemediği için yalnızca `DEMO_ENABLED=true` ile açılır. `prod` profili bu ayarla başlamayı reddeder.
+
 ## Dokümantasyon
 - [Mimari kararlar](docs/adr) (İngilizce)
 - [Görsellerle Türkçe rehber](docs/tr/README.md): kullanılan her teknoloji, nasıl çalıştığı ve neden seçildiği
