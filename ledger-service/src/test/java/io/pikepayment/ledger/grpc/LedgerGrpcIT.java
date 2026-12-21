@@ -11,7 +11,13 @@ import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.pikepayment.contracts.ledger.v1.CreditTopUpRequest;
 import io.pikepayment.contracts.ledger.v1.Entry;
+import io.pikepayment.contracts.ledger.v1.GetWalletRequest;
+import io.pikepayment.contracts.ledger.v1.ListWalletEntriesRequest;
+import io.pikepayment.contracts.ledger.v1.TransferRequest;
+import io.pikepayment.contracts.ledger.v1.WalletEntry;
+import io.pikepayment.contracts.ledger.v1.WithdrawRequest;
 import io.pikepayment.contracts.ledger.v1.GetBalanceRequest;
 import io.pikepayment.contracts.ledger.v1.LedgerServiceGrpc;
 import io.pikepayment.contracts.ledger.v1.Line;
@@ -56,6 +62,63 @@ class LedgerGrpcIT extends PostgresTest {
     void stop() {
         channel.shutdownNow();
         server.shutdownNow();
+    }
+
+    @Test
+    void aWalletIsFilledByATopUpAndEmptiedByATransferAndAWithdrawal() {
+        UUID walletMerchant = UUID.randomUUID();
+        UUID payment = UUID.randomUUID();
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        ledger.post(Entries.capture(UUID.randomUUID(), payment, walletMerchant, Currency.TRY, 10_000, 0));
+        var topUp = CreditTopUpRequest.newBuilder().setPaymentId(payment.toString()).setWalletMerchantId(walletMerchant.toString())
+                .setUserId(alice).setCurrency("TRY").setAmount(10_000).build();
+        client.creditTopUp(topUp);
+        client.creditTopUp(topUp);
+        String transferId = UUID.randomUUID().toString();
+        var transfer = TransferRequest.newBuilder().setTransferId(transferId).setFromUserId(alice).setToUserId(bob)
+                .setCurrency("TRY").setAmount(2_500).build();
+        client.transfer(transfer);
+        client.transfer(transfer);
+        client.withdraw(WithdrawRequest.newBuilder().setWithdrawalId(UUID.randomUUID().toString()).setUserId(alice)
+                .setCurrency("TRY").setAmount(1_000).build());
+
+        assertThat(wallet(alice)).isEqualTo(6_500);
+        assertThat(wallet(bob)).isEqualTo(2_500);
+        var history = client.listWalletEntries(ListWalletEntriesRequest.newBuilder().setUserId(alice).setCurrency("TRY").setLimit(10).build())
+                .getEntriesList();
+        assertThat(history).extracting(WalletEntry::getKind, WalletEntry::getAmount, WalletEntry::getBalanceAfter).containsExactly(
+                tuple("WITHDRAWAL", -1_000L, 6_500L), tuple("TRANSFER", -2_500L, 7_500L), tuple("TOP_UP", 10_000L, 10_000L));
+        assertThat(client.listWalletEntries(ListWalletEntriesRequest.newBuilder().setUserId(alice).setCurrency("TRY").setLimit(1).build())
+                .getEntriesList()).extracting(WalletEntry::getKind).containsExactly("WITHDRAWAL");
+    }
+
+    @Test
+    void aWalletRefusesToGoBelowZeroAndAReusedIdWithOtherContent() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        String transferId = UUID.randomUUID().toString();
+        assertThatThrownBy(() -> client.transfer(TransferRequest.newBuilder().setTransferId(transferId).setFromUserId(alice)
+                .setToUserId(bob).setCurrency("TRY").setAmount(1).build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION));
+
+        UUID walletMerchant = UUID.randomUUID();
+        UUID payment = UUID.randomUUID();
+        ledger.post(Entries.capture(UUID.randomUUID(), payment, walletMerchant, Currency.TRY, 500, 0));
+        ledger.post(Entries.topUp(payment, walletMerchant, UUID.fromString(alice), Currency.TRY, 500));
+        client.transfer(TransferRequest.newBuilder().setTransferId(transferId).setFromUserId(alice).setToUserId(bob)
+                .setCurrency("TRY").setAmount(100).build());
+        assertThatThrownBy(() -> client.transfer(TransferRequest.newBuilder().setTransferId(transferId).setFromUserId(alice)
+                .setToUserId(bob).setCurrency("TRY").setAmount(200).build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.ALREADY_EXISTS));
+        assertThatThrownBy(() -> client.transfer(TransferRequest.newBuilder().setTransferId(UUID.randomUUID().toString()).setFromUserId(alice)
+                .setToUserId(alice).setCurrency("TRY").setAmount(1).build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
+        assertThat(wallet(alice)).isEqualTo(400);
+    }
+
+    private long wallet(String user) {
+        return client.getWallet(GetWalletRequest.newBuilder().setUserId(user).setCurrency("TRY").build()).getBalance();
     }
 
     @Test

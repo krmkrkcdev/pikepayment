@@ -10,7 +10,7 @@ option java_package = "io.pikepayment.contracts.ledger.v1";
 // Every call that changes something is idempotent by its id, because a caller that hits its deadline
 // does not know whether the call took effect. It simply calls again.
 //
-// Errors: FAILED_PRECONDITION  the merchant does not have enough money
+// Errors: FAILED_PRECONDITION  the merchant, or the wallet, does not have enough money
 //         ALREADY_EXISTS       the id was used with different content
 //         INVALID_ARGUMENT     the request makes no sense, repeating it will not help
 service LedgerService {
@@ -21,6 +21,15 @@ service LedgerService {
   rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
   // Every entry that belongs to a payment, oldest first. Read only.
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+
+  // Wallets. A wallet is an account the ledger owes to one user; it never goes below zero.
+  // Moves a captured card payment of the wallet merchant into a user's wallet, once per payment.
+  rpc CreditTopUp(CreditTopUpRequest) returns (CreditTopUpResponse);
+  rpc Transfer(TransferRequest) returns (TransferResponse);
+  rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
+  rpc GetWallet(GetWalletRequest) returns (GetWalletResponse);
+  // The newest entries of a wallet, each with the balance right after it. Read only.
+  rpc ListWalletEntries(ListWalletEntriesRequest) returns (ListWalletEntriesResponse);
 }
 
 message ReserveRefundRequest {
@@ -75,4 +84,64 @@ message Line {
   string direction = 2;
   int64 amount = 3;
   string currency = 4;
+}
+
+message CreditTopUpRequest {
+  string payment_id = 1;
+  string wallet_merchant_id = 2;
+  string user_id = 3;
+  string currency = 4;
+  int64 amount = 5;
+}
+
+message CreditTopUpResponse {}
+
+message TransferRequest {
+  string transfer_id = 1;
+  string from_user_id = 2;
+  string to_user_id = 3;
+  string currency = 4;
+  int64 amount = 5;
+}
+
+message TransferResponse {}
+
+message WithdrawRequest {
+  string withdrawal_id = 1;
+  string user_id = 2;
+  string currency = 3;
+  int64 amount = 4;
+}
+
+message WithdrawResponse {}
+
+message GetWalletRequest {
+  string user_id = 1;
+  string currency = 2;
+}
+
+message GetWalletResponse {
+  int64 balance = 1;
+}
+
+message ListWalletEntriesRequest {
+  string user_id = 1;
+  string currency = 2;
+  // At most 200.
+  int32 limit = 3;
+}
+
+message ListWalletEntriesResponse {
+  repeated WalletEntry entries = 1;
+}
+
+message WalletEntry {
+  // For example transfer:<id>, top-up:<payment id> or withdrawal:<id>.
+  string reference = 1;
+  string kind = 2;
+  // Milliseconds since the epoch.
+  int64 created_at = 3;
+  // Positive when money came into the wallet, negative when it left.
+  int64 amount = 4;
+  int64 balance_after = 5;
 }

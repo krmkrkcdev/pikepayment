@@ -2,7 +2,18 @@ package io.pikepayment.ledger.grpc;
 
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import io.pikepayment.contracts.ledger.v1.CreditTopUpRequest;
+import io.pikepayment.contracts.ledger.v1.CreditTopUpResponse;
 import io.pikepayment.contracts.ledger.v1.Entry;
+import io.pikepayment.contracts.ledger.v1.GetWalletRequest;
+import io.pikepayment.contracts.ledger.v1.GetWalletResponse;
+import io.pikepayment.contracts.ledger.v1.ListWalletEntriesRequest;
+import io.pikepayment.contracts.ledger.v1.ListWalletEntriesResponse;
+import io.pikepayment.contracts.ledger.v1.TransferRequest;
+import io.pikepayment.contracts.ledger.v1.TransferResponse;
+import io.pikepayment.contracts.ledger.v1.WalletEntry;
+import io.pikepayment.contracts.ledger.v1.WithdrawRequest;
+import io.pikepayment.contracts.ledger.v1.WithdrawResponse;
 import io.pikepayment.contracts.ledger.v1.GetBalanceRequest;
 import io.pikepayment.contracts.ledger.v1.GetBalanceResponse;
 import io.pikepayment.contracts.ledger.v1.LedgerServiceGrpc;
@@ -80,6 +91,54 @@ public class LedgerGrpc extends LedgerServiceGrpc.LedgerServiceImplBase {
                         .setAmount(l.amount()).setCurrency(l.currency())));
                 entries.addEntries(entry);
             }
+            return entries.build();
+        });
+    }
+
+    @Override
+    public void creditTopUp(CreditTopUpRequest r, StreamObserver<CreditTopUpResponse> response) {
+        answer(response, () -> {
+            ledger.post(Entries.topUp(UUID.fromString(r.getPaymentId()), UUID.fromString(r.getWalletMerchantId()),
+                    UUID.fromString(r.getUserId()), Currency.valueOf(r.getCurrency()), r.getAmount()));
+            return CreditTopUpResponse.getDefaultInstance();
+        });
+    }
+
+    @Override
+    public void transfer(TransferRequest r, StreamObserver<TransferResponse> response) {
+        answer(response, () -> {
+            ledger.post(Entries.transfer(UUID.fromString(r.getTransferId()), UUID.fromString(r.getFromUserId()),
+                    UUID.fromString(r.getToUserId()), Currency.valueOf(r.getCurrency()), r.getAmount()));
+            return TransferResponse.getDefaultInstance();
+        });
+    }
+
+    @Override
+    public void withdraw(WithdrawRequest r, StreamObserver<WithdrawResponse> response) {
+        answer(response, () -> {
+            ledger.post(Entries.withdrawal(UUID.fromString(r.getWithdrawalId()), UUID.fromString(r.getUserId()),
+                    Currency.valueOf(r.getCurrency()), r.getAmount()));
+            return WithdrawResponse.getDefaultInstance();
+        });
+    }
+
+    @Override
+    public void getWallet(GetWalletRequest r, StreamObserver<GetWalletResponse> response) {
+        answer(response, () -> GetWalletResponse.newBuilder()
+                .setBalance(ledger.balance(Account.wallet(UUID.fromString(r.getUserId()), Currency.valueOf(r.getCurrency()))))
+                .build());
+    }
+
+    @Override
+    public void listWalletEntries(ListWalletEntriesRequest r, StreamObserver<ListWalletEntriesResponse> response) {
+        answer(response, () -> {
+            if (r.getLimit() < 1 || r.getLimit() > 200) {
+                throw new IllegalArgumentException("limit must be within 1..200");
+            }
+            ListWalletEntriesResponse.Builder entries = ListWalletEntriesResponse.newBuilder();
+            ledger.history(Account.wallet(UUID.fromString(r.getUserId()), Currency.valueOf(r.getCurrency())), r.getLimit())
+                    .forEach(l -> entries.addEntries(WalletEntry.newBuilder().setReference(l.reference()).setKind(l.kind())
+                            .setCreatedAt(l.createdAt().toEpochMilli()).setAmount(l.amount()).setBalanceAfter(l.balanceAfter())));
             return entries.build();
         });
     }
