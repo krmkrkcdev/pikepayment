@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -61,6 +62,19 @@ public class ProviderBooks {
     public String cardTokenOf(UUID paymentRef) {
         return jdbc.query("SELECT card_token FROM provider_transaction WHERE payment_ref = ? AND type = 'AUTHORIZE' LIMIT 1",
                 (rs, n) -> rs.getString(1), paymentRef).stream().findFirst().orElse(null);
+    }
+
+    /** One line of the provider's own books. */
+    public record Movement(String type, boolean approved, String declineCode, long amount, String currency, Instant processedAt) {
+    }
+
+    /** What the provider did for one payment, refunds included, in the order it happened. */
+    public List<Movement> movementsOf(UUID paymentRef) {
+        return jdbc.query("""
+                SELECT type, approved, decline_code, amount, currency, processed_at FROM provider_transaction
+                WHERE payment_ref = ? ORDER BY processed_at""",
+                (rs, n) -> new Movement(rs.getString(1), rs.getBoolean(2), rs.getString(3), rs.getLong(4), rs.getString(5),
+                        rs.getTimestamp(6).toInstant()), paymentRef);
     }
 
     public Audit audit() {

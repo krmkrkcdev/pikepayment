@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -80,6 +82,11 @@ public class ProviderController {
     @GetMapping("/admin/audit")
     public ProviderBooks.Audit audit() {
         return books.audit();
+    }
+
+    @GetMapping("/admin/transactions")
+    public List<ProviderBooks.Movement> transactions(@RequestParam UUID payment) {
+        return books.movementsOf(payment);
     }
 
     @GetMapping(path = "/admin/settlements/{day}", produces = "text/csv")

@@ -1,6 +1,7 @@
 package io.pikepayment.simulator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.pikepayment.simulator.ProviderBooks.Request;
 import io.pikepayment.simulator.ProviderBooks.Result;
@@ -44,6 +45,18 @@ class ProviderSimulatorIT {
         Request request = request("tok_authorize_lost_response", Duration.ofSeconds(5));
         assertThat(provider.operate("authorize", request).getStatusCode().value()).isEqualTo(504);
         assertThat(books.find(request.operationRef())).get().extracting(Result::approved).isEqualTo(true);
+    }
+
+    @Test
+    void theBooksOfOnePaymentShowEveryMovementInOrder() throws Exception {
+        Request authorize = request("tok_capture_decline", Duration.ofSeconds(5));
+        provider.operate("authorize", authorize);
+        provider.operate("capture", new Request(UUID.randomUUID(), authorize.paymentRef(), authorize.paymentRef(), 10_000, "TRY", null,
+                Instant.now().plusSeconds(5)));
+        assertThat(provider.transactions(authorize.paymentRef()))
+                .extracting(ProviderBooks.Movement::type, ProviderBooks.Movement::approved, ProviderBooks.Movement::declineCode)
+                .containsExactly(tuple("AUTHORIZE", true, null), tuple("CAPTURE", false, "do_not_honor"));
+        assertThat(provider.transactions(UUID.randomUUID())).isEmpty();
     }
 
     @Test
