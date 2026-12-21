@@ -18,6 +18,7 @@ class ScriptedLedger implements LedgerClient {
     final List<Reservation> reservations = new CopyOnWriteArrayList<>();
     final List<Payout> payouts = new CopyOnWriteArrayList<>();
     volatile Result answer;
+    volatile List<Entry> entries;
 
     ScriptedLedger() {
         reset();
@@ -27,6 +28,7 @@ class ScriptedLedger implements LedgerClient {
         reservations.clear();
         payouts.clear();
         answer = Result.DONE;
+        entries = List.of();
     }
 
     @Override
@@ -39,6 +41,11 @@ class ScriptedLedger implements LedgerClient {
     public Result recordPayout(String payoutId, UUID merchantId, String currency, long amount) {
         payouts.add(new Payout(payoutId, amount));
         return answer;
+    }
+
+    @Override
+    public Optional<List<Entry>> entries(UUID paymentId) {
+        return answer == Result.NO_ANSWER ? Optional.empty() : Optional.of(entries);
     }
 
     @Override

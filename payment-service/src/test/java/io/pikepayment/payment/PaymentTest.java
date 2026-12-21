@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.pikepayment.contracts.messages.v1.CapturePosted;
 import io.pikepayment.contracts.messages.v1.LedgerCommand;
 import io.pikepayment.contracts.messages.v1.LedgerEvent;
+import io.pikepayment.payment.demo.ProviderBooksReader;
+import io.pikepayment.payment.demo.ProviderBooksReader.Movement;
+import io.pikepayment.payment.domain.Outcome;
 import io.pikepayment.payment.domain.PaymentStatus;
 import io.pikepayment.payment.messaging.SagaMessages;
+import io.pikepayment.payment.store.Operation;
 import io.pikepayment.payment.store.PaymentStore;
 import io.pikepayment.payment.store.RefundStore;
 import java.time.Clock;
@@ -16,7 +20,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Recovery is called by hand and time is moved by hand, so every interleaving here is exact. */
 @SpringBootTest(properties = {"payment.recovery.enabled=false", "messaging.relay-enabled=false",
         "spring.rabbitmq.listener.simple.auto-startup=false",
-        "payment.webhook.trusted-hosts=localhost", "payment.webhook.http-allowed=true"})
+        "payment.webhook.trusted-hosts=localhost", "payment.webhook.http-allowed=true", "payment.demo.enabled=true"})
 @AutoConfigureMockMvc
 @Import(PaymentTest.Fakes.class)
 public abstract class PaymentTest {
@@ -100,6 +106,19 @@ public abstract class PaymentTest {
         @Primary
         ScriptedLedger scriptedLedger() {
             return new ScriptedLedger();
+        }
+
+        /** The provider's books, as the scripted provider remembers them. */
+        @Bean
+        @Primary
+        ProviderBooksReader scriptedProviderBooks(ScriptedProvider provider) {
+            return paymentId -> Optional.of(provider.sent.stream().filter(o -> o.paymentId().equals(paymentId)).map(Operation::id).distinct()
+                    .flatMap(id -> provider.sent.stream().filter(o -> o.id().equals(id)).findFirst().stream())
+                    .flatMap(o -> switch (provider.books.get(o.id())) {
+                        case Outcome.Approved a -> Stream.of(new Movement(o.type().name(), true, null, o.amount(), o.currency(), a.processedAt()));
+                        case Outcome.Declined d -> Stream.of(new Movement(o.type().name(), false, d.code(), o.amount(), o.currency(), d.processedAt()));
+                        case null, default -> Stream.<Movement>empty();
+                    }).toList());
         }
     }
 

@@ -31,6 +31,14 @@ class ProductionGuardTest {
     }
 
     @Test
+    void productionRefusesTheDemoPages() {
+        environment.setActiveProfiles("prod");
+        environment.setProperty("payment.admin-token", "a-real-secret");
+        environment.setProperty("payment.demo.enabled", "true");
+        assertThatThrownBy(() -> new ProductionGuard().postProcessEnvironment(environment, null)).hasMessageContaining("demo");
+    }
+
+    @Test
     void otherProfilesMayUseThem() {
         assertThatCode(() -> new ProductionGuard().postProcessEnvironment(environment, null)).doesNotThrowAnyException();
     }

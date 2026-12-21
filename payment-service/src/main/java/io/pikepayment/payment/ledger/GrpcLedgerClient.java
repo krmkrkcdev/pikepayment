@@ -5,9 +5,12 @@ import io.grpc.StatusRuntimeException;
 import io.pikepayment.contracts.ledger.v1.GetBalanceRequest;
 import io.pikepayment.contracts.ledger.v1.GetBalanceResponse;
 import io.pikepayment.contracts.ledger.v1.LedgerServiceGrpc;
+import io.pikepayment.contracts.ledger.v1.ListEntriesRequest;
 import io.pikepayment.contracts.ledger.v1.RecordPayoutRequest;
 import io.pikepayment.contracts.ledger.v1.ReserveRefundRequest;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +47,19 @@ public class GrpcLedgerClient implements LedgerClient {
             GetBalanceResponse b = withDeadline().getBalance(
                     GetBalanceRequest.newBuilder().setMerchantId(merchantId.toString()).setCurrency(currency).build());
             return Optional.of(new Balance(b.getAvailable(), b.getReservedForRefunds()));
+        } catch (StatusRuntimeException e) {
+            log.warn("ledger did not answer: {}", e.getStatus());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Optional<List<Entry>> entries(UUID paymentId) {
+        try {
+            return Optional.of(withDeadline().listEntries(ListEntriesRequest.newBuilder().setPaymentId(paymentId.toString()).build())
+                    .getEntriesList().stream().map(e -> new Entry(e.getReference(), e.getKind(), Instant.ofEpochMilli(e.getCreatedAt()),
+                            e.getLinesList().stream().map(l -> new Line(l.getAccount(), l.getDirection(), l.getAmount(), l.getCurrency())).toList()))
+                    .toList());
         } catch (StatusRuntimeException e) {
             log.warn("ledger did not answer: {}", e.getStatus());
             return Optional.empty();

@@ -87,6 +87,9 @@ payment:
     # Both are for local development only.
     trusted-hosts: ${WEBHOOK_TRUSTED_HOSTS:}
     http-allowed: ${WEBHOOK_HTTP_ALLOWED:false}
+  # A page that shows the journey of a payment, on /demo. It needs no login, so production refuses it.
+  demo:
+    enabled: ${DEMO_ENABLED:false}
   recovery:
     poll-interval: 500ms
     first-check: 1s

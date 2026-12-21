@@ -5,6 +5,7 @@ import io.pikepayment.payment.domain.Outcome;
 import io.pikepayment.payment.domain.PaymentStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -120,6 +121,29 @@ public class PaymentStore {
                 UPDATE provider_operation SET status = 'IN_FLIGHT', valid_until = ?, next_check_at = ?, give_up_at = ?
                 WHERE id = ? AND status = 'PLANNED'""", utc(validUntil), utc(firstCheck), utc(giveUpAt), operationId);
         return started == 1 ? Optional.of(operation(operationId)) : Optional.empty();
+    }
+
+    public record Transition(String from, String to, String reason, Instant at) {
+    }
+
+    /** What happened to an operation, for people who want to follow a payment. */
+    public record OperationTrace(UUID refundId, String type, int attempt, long amount, String status, int checks, String declineCode,
+                                 Instant createdAt, Instant processedAt) {
+    }
+
+    public List<Transition> transitions(UUID paymentId) {
+        return jdbc.query("SELECT from_status, to_status, reason, created_at FROM payment_transition WHERE payment_id = ? ORDER BY id",
+                (rs, n) -> new Transition(rs.getString(1), rs.getString(2), rs.getString(3), rs.getTimestamp(4).toInstant()), paymentId);
+    }
+
+    public List<OperationTrace> operationsOf(UUID paymentId) {
+        return jdbc.query("""
+                SELECT refund_id, type, attempt, amount, status, checks, decline_code, created_at, processed_at
+                FROM provider_operation WHERE payment_id = ? ORDER BY created_at""", (rs, n) -> {
+            Timestamp processed = rs.getTimestamp(9);
+            return new OperationTrace(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getLong(4), rs.getString(5),
+                    rs.getInt(6), rs.getString(7), rs.getTimestamp(8).toInstant(), processed == null ? null : processed.toInstant());
+        }, paymentId);
     }
 
     public Operation operation(UUID id) {

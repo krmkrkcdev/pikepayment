@@ -37,7 +37,7 @@ public class PaymentController {
     public record PaymentView(UUID id, String status, String reason, long amount, String currency, long commission,
                               long refundedAmount, Instant createdAt) {
 
-        static PaymentView of(Payment p) {
+        public static PaymentView of(Payment p) {
             return new PaymentView(p.id(), p.status().name(), p.statusReason(), p.amount(), p.currency(), p.commission(),
                     p.refundedAmount(), p.createdAt());
         }
