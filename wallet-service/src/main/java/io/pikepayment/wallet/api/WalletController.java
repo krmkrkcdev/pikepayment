@@ -88,6 +88,7 @@ public class WalletController {
     private final Accounts accounts;
     private final LedgerClient ledger;
     private final String currency;
+    private final String journeyUrl;
 
     public WalletController(MoneyRequests requests, RequestStore store, Accounts accounts, LedgerClient ledger, WalletProperties properties) {
         this.requests = requests;
@@ -95,6 +96,7 @@ public class WalletController {
         this.accounts = accounts;
         this.ledger = ledger;
         this.currency = properties.currency();
+        this.journeyUrl = properties.journeyUrl();
     }
 
     @GetMapping("/wallet")
@@ -156,6 +158,14 @@ public class WalletController {
                                                 @Valid @RequestBody WithdrawalRequest body) {
         requireKey(key);
         return answer(user, requests.withdraw(user, key, body.amount()));
+    }
+
+    public record Settings(String journeyUrl) {
+    }
+
+    @GetMapping("/settings")
+    public Settings settings() {
+        return new Settings(journeyUrl == null || journeyUrl.isBlank() ? null : journeyUrl);
     }
 
     @GetMapping("/cards")

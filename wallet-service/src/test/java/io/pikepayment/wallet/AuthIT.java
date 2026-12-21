@@ -91,6 +91,14 @@ class AuthIT extends WalletTest {
     }
 
     @Test
+    void everyAddressOfTheScreensOpensTheScreens() throws Exception {
+        for (String path : new String[] {"/send", "/top-up", "/requests/" + java.util.UUID.randomUUID()}) {
+            assertThat(mockMvc.perform(get(path)).andReturn().getResponse().getForwardedUrl()).isEqualTo("/index.html");
+        }
+        assertThat(fetch(null, "/api/settings").getStatus()).isEqualTo(401);
+    }
+
+    @Test
     void aShortPasswordIsRefusedWithTheFieldThatIsWrong() throws Exception {
         var response = send(null, null, Map.of("email", "short@example.com", "name", "Short", "password", "123"), "/api/auth/signup");
         assertThat(response.getStatus()).isEqualTo(400);

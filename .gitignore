@@ -8,3 +8,6 @@ target/
 *.log
 # Personal study notes, never committed
 notlar/
+# Front end: installed packages and the build output
+node_modules/
+wallet-web/dist/
