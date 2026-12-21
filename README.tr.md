@@ -41,7 +41,7 @@ Bütün sayılar tek bir MacBook Pro M1 Pro'da (16 GB) ölçüldü. PostgreSQL D
 | Ne | Sonuç |
 |---|---|
 | 400 ödeme gelirken sağlayıcıya giden ağ üç kez kesildi, bir keresinde servis de çöktü | Çift provizyon 0; bizim 270 provizyonumuz sağlayıcının 270'ine eşit; 140 ödeme sağlayıcıya sorularak çözüldü |
-| 400 ödeme ve 100 iade sırasında servisler SIGKILL ile 6 kez öldürüldü, RabbitMQ yeniden başlatıldı, sağlayıcıya ve broker'a giden ağ kesildi; sağlayıcı da cevap kaybediyor ve çift cevap veriyordu | Çift çekim 0, çift iade 0, açıkta kalan ödeme 0; 242 çekimin ve 96 iadenin hepsinde sağlayıcı ile defter aynı, defter dengede. 1 ödeme elle incelemeye düştü, nedeni henüz araştırılmadı |
+| 400 ödeme ve 100 iade sırasında servisler SIGKILL ile 6 kez öldürüldü, RabbitMQ yeniden başlatıldı, sağlayıcıya ve broker'a giden ağ kesildi; sağlayıcı da cevap kaybediyor ve çift cevap veriyordu | Çift çekim 0, çift iade 0, açıkta kalan ödeme 0; 242 çekimin ve 96 iadenin hepsinde sağlayıcı ile defter aynı, defter dengede. Bir koşuda 1 ödeme insan kararına kaldı: sağlayıcı hem çekimi hem de onu telafi eden iptali reddetti, para hiç çekilmedi. Test, böyle bir ödemenin çekilmediğini ayrıca kontrol ediyor |
 | Sıcak hesap: tek bakiye satırı yerine 16 | Saniyede 733 → 2.786 çekim, p99 214 → 45 ms |
 | Sanal thread ve 200 klasik thread, sağlayıcı 1 sn'de cevap veriyor, saniyede 400 istek | Medyan 11,5 sn → 1,05 sn, ikisinde de 0 hatalı istek |
 | 1.000.000 satırlık mutabakat dosyası | 14,6 sn; 215.000. satırda öldürülünce yalnızca kalanı yükledi; gizlenen 21 farkın hepsi bulundu |

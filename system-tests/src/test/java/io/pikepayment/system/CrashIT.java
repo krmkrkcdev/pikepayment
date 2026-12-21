@@ -84,6 +84,14 @@ class CrashIT {
                 try (Connection payments = DriverManager.getConnection(database + "payments", "postgres", postgres.getPassword());
                      Connection books = DriverManager.getConnection(database + "ledger", "postgres", postgres.getPassword())) {
                     awaitNone(payments, OPEN);
+                    try (Connection provided = DriverManager.getConnection(database + "provider", "postgres", postgres.getPassword())) {
+                        explainManualReviews(payments, provided);
+                        // Parked for a person, but no money moved: the customer was not charged.
+                        assertThat(number(provided, """
+                                SELECT count(*) FROM provider_transaction WHERE type = 'CAPTURE' AND approved
+                                AND payment_ref IN (%s)""".formatted(idsIn(payments, "SELECT id FROM payment WHERE status = 'MANUAL_REVIEW'"))))
+                                .as("captured payments in manual review").isZero();
+                    }
                     verify(payments, books, json.readTree(Merchant.get(provider, "/admin/audit")));
 
                     List<String> ids = completedPayments(payments);
@@ -131,6 +139,7 @@ class CrashIT {
 
     private static void verifyRefunds(Connection payments, Connection books, JsonNode audit) throws SQLException {
         System.out.println("after refunds, provider: " + audit);
+        print("refunds", payments, "SELECT status, status_reason, count(*) FROM refund GROUP BY 1, 2 ORDER BY 3 DESC");
         long completed = number(payments, "SELECT count(*) FROM refund WHERE status = 'COMPLETED'");
         assertThat(number(payments, "SELECT count(*) FROM refund")).isEqualTo(REFUNDS);
         assertThat(completed).isPositive();
@@ -168,6 +177,47 @@ class CrashIT {
         assertThat(number(books, "SELECT sum(CASE direction WHEN 'D' THEN amount ELSE -amount END) FROM posting")).isZero();
         // The test proves something only if the kills really interrupted work.
         assertThat(number(payments, "SELECT count(*) FROM provider_operation WHERE checks > 0")).isPositive();
+    }
+
+    /** A payment that waits for a person is not a failure of the test, but its story belongs in the output. */
+    private static void explainManualReviews(Connection payments, Connection provider) throws SQLException {
+        try (ResultSet parked = payments.createStatement().executeQuery("SELECT id FROM payment WHERE status = 'MANUAL_REVIEW'")) {
+            while (parked.next()) {
+                String id = parked.getString(1);
+                System.out.println("manual review " + id);
+                print("  transition", payments, """
+                        SELECT from_status, to_status, reason FROM payment_transition WHERE payment_id = '%s' ORDER BY id""".formatted(id));
+                print("  operation", payments, """
+                        SELECT type, attempt, status, checks, decline_code FROM provider_operation WHERE payment_id = '%s'
+                        ORDER BY created_at""".formatted(id));
+                print("  at provider", provider, """
+                        SELECT type, approved, decline_code FROM provider_transaction WHERE payment_ref = '%s'
+                        ORDER BY processed_at""".formatted(id));
+            }
+        }
+    }
+
+    private static String idsIn(Connection c, String sql) throws SQLException {
+        List<String> ids = new ArrayList<>(List.of("NULL"));
+        try (ResultSet rs = c.createStatement().executeQuery(sql)) {
+            while (rs.next()) {
+                ids.add("'" + rs.getString(1) + "'");
+            }
+        }
+        return String.join(", ", ids);
+    }
+
+    private static void print(String label, Connection c, String sql) throws SQLException {
+        try (ResultSet rs = c.createStatement().executeQuery(sql)) {
+            int columns = rs.getMetaData().getColumnCount();
+            while (rs.next()) {
+                StringBuilder line = new StringBuilder(label);
+                for (int i = 1; i <= columns; i++) {
+                    line.append(' ').append(rs.getString(i));
+                }
+                System.out.println(line);
+            }
+        }
     }
 
     private static Map<String, Long> byStatus(Connection c) throws SQLException {
