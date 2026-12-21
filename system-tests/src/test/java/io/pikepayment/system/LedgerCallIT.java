@@ -21,16 +21,18 @@ class LedgerCallIT {
 
     @Test
     void theConnectionSurvivesARestartOfTheLedger() throws Exception {
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine").withUsername("postgres").withDatabaseName("postgres")
+        try (TraceCollector collector = new TraceCollector();
+             PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine").withUsername("postgres").withDatabaseName("postgres")
                 .withCopyFileToContainer(MountableFile.forHostPath("../infra/postgres/init.sql"), "/docker-entrypoint-initdb.d/init.sql")) {
             postgres.start();
             String database = "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getMappedPort(5432) + "/";
             int grpcPort = ServiceProcess.freePort();
             String noBroker = "--spring.rabbitmq.port=" + ServiceProcess.freePort();
+            String[] tracing = {"--OTLP_EXPORT=true", "--OTLP_ENDPOINT=" + collector.address()};
             try (ServiceProcess ledger = new ServiceProcess("ledger-service", ServiceProcess.freePort(), noBroker,
-                         "--spring.datasource.url=" + database + "ledger", "--spring.grpc.server.port=" + grpcPort);
+                         "--spring.datasource.url=" + database + "ledger", "--spring.grpc.server.port=" + grpcPort, tracing[0], tracing[1]);
                  ServiceProcess payment = new ServiceProcess("payment-service", ServiceProcess.freePort(), noBroker,
-                         "--spring.datasource.url=" + database + "payments", "--payment.ledger.target=static://localhost:" + grpcPort)) {
+                         "--spring.datasource.url=" + database + "payments", "--payment.ledger.target=static://localhost:" + grpcPort, tracing[0], tracing[1])) {
                 ledger.start();
                 payment.start();
                 ledger.awaitReady();
@@ -54,6 +56,15 @@ class LedgerCallIT {
                 long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
                 while (balance(payment, apiKey).statusCode() != 200) {
                     assertThat(System.nanoTime()).as("the channel reconnects by itself").isLessThan(deadline);
+                    Thread.sleep(200);
+                }
+
+                // One request, two services, one trace.
+                String trace = "0af7651916cd43dd8448eb211c80319c";
+                send(HttpRequest.newBuilder(payment.uri("/v1/balance")).header("Authorization", "Bearer " + apiKey)
+                        .header("traceparent", "00-" + trace + "-b7ad6b7169203331-01"));
+                while (!(collector.received("payment-service", trace) && collector.received("ledger-service", trace))) {
+                    assertThat(System.nanoTime()).as("both services report the trace").isLessThan(deadline);
                     Thread.sleep(200);
                 }
             }

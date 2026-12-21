@@ -21,11 +21,29 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info
   endpoint:
     health:
       probes:
         enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACE_SAMPLING:1.0}
+  # Nothing is exported unless OTLP_EXPORT is true.
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_ENDPOINT:http://localhost:14318}/v1/traces
+  otlp:
+    tracing:
+      export:
+        enabled: ${OTLP_EXPORT:false}
+    metrics:
+      export:
+        enabled: ${OTLP_EXPORT:false}
+        url: ${OTLP_ENDPOINT:http://localhost:14318}/v1/metrics
+        step: 15s
 
 simulator:
   # How long a "no answer" fault keeps the caller waiting. Must exceed the caller's read timeout.

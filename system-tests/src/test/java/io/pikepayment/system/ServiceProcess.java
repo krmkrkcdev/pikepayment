@@ -36,6 +36,11 @@ final class ServiceProcess implements AutoCloseable {
         command.addAll(List.of(arguments));
     }
 
+    ServiceProcess withJvmOptions(String... options) {
+        command.addAll(1, List.of(options));
+        return this;
+    }
+
     static int freePort() throws IOException {
         try (ServerSocket socket = new ServerSocket(0)) {
             return socket.getLocalPort();
@@ -75,6 +80,12 @@ final class ServiceProcess implements AutoCloseable {
     /** SIGKILL: no shutdown hook, no finally block, no flush. */
     void kill() throws InterruptedException {
         process.destroyForcibly().waitFor();
+    }
+
+    /** SIGTERM: the JVM gets the chance to finish, for example to write a flight recording. */
+    void stop() throws InterruptedException {
+        process.destroy();
+        process.waitFor();
     }
 
     @Override

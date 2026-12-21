@@ -14,9 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class Outbox {
 
     private final JdbcTemplate jdbc;
+    private final CurrentTrace trace;
 
-    public Outbox(JdbcTemplate jdbc) {
+    public Outbox(JdbcTemplate jdbc, CurrentTrace trace) {
         this.jdbc = jdbc;
+        this.trace = trace;
     }
 
     /** MANDATORY: without a surrounding transaction the guarantee would be gone, so that is an error. */
@@ -28,8 +30,8 @@ public class Outbox {
     /** @param deliverAt when consumers may see the message, or null for at once. The queue does the waiting. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void addDelayed(String exchange, String routingKey, MessageLite message, Instant deliverAt) {
-        jdbc.update("INSERT INTO outbox (id, exchange, routing_key, payload, deliver_at) VALUES (?, ?, ?, ?, ?)",
+        jdbc.update("INSERT INTO outbox (id, exchange, routing_key, payload, deliver_at, traceparent) VALUES (?, ?, ?, ?, ?, ?)",
                 UUID.randomUUID(), exchange, routingKey, message.toByteArray(),
-                deliverAt == null ? null : deliverAt.atOffset(ZoneOffset.UTC));
+                deliverAt == null ? null : deliverAt.atOffset(ZoneOffset.UTC), trace.header());
     }
 }

@@ -41,5 +41,6 @@ class RefundFlowTest {
         assertThat(List.of(REJECTED, COMPLETED, FAILED)).allMatch(s -> s.next().isEmpty());
         assertThat(RESERVING.next()).containsExactlyInAnyOrder(REFUNDING, REJECTED);
         assertThat(REFUNDED.next()).containsExactly(COMPLETED);
+        assertThat(RESERVING.canMoveTo(COMPLETED)).isFalse();
     }
 }
