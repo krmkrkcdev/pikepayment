@@ -11,3 +11,6 @@ Her bölüm tek bir soruyu cevaplar ve önce resmi gösterir. Sırayla okunabili
 | [5. gRPC ve iade](05-grpc-ve-iade.md) | Cevabı hemen gereken soruyu nasıl soruyoruz? |
 | [6. Webhook](06-webhook.md) | Mağazaya güvenle nasıl haber veriyoruz? |
 | [7. Mutabakat ve Spring Batch](07-mutabakat.md) | Defterimizin doğru olduğunu kim kontrol ediyor? |
+| [8. İzleme](08-izleme.md) | Ödemem nerede kaldı? |
+| [9. Ölçümler](09-olcumler.md) | Bunların işe yaradığını nereden biliyoruz? |
+| [10. Kubernetes](10-kubernetes.md) | Servisi durdurmadan nasıl güncelliyoruz? |

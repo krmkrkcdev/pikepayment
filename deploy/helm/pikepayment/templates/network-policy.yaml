@@ -1,0 +1,25 @@
+# The payment service calls addresses chosen by merchants. Even if the check in the code had a hole, the network
+# lets it reach only the pods it needs and the public internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payment-service-egress
+spec:
+  podSelector:
+    matchLabels: {app: payment-service}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector: {} # this namespace: ledger, provider simulator, PostgreSQL, RabbitMQ
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{- toYaml .Values.webhookDeniedRanges | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 443}

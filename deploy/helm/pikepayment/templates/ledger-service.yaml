@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-service
+spec:
+  replicas: {{ .Values.ledger.replicas }}
+  selector:
+    matchLabels: {app: ledger-service}
+  strategy:
+    # A new pod must be ready before an old one goes.
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: ledger-service}
+    spec:
+      # preStop (8 s) + finishing the work in progress (20 s) + reserve
+      terminationGracePeriodSeconds: 40
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: ledger-service}
+      initContainers:
+        # Only this step knows the password of the owner of the tables. Parallel pods wait for each other's lock.
+        - name: migrate
+          image: "{{ .Values.image.registry }}/ledger-service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrate]
+          env:
+            - name: LEDGER_DB_URL
+              value: jdbc:postgresql://{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/ledger
+            - name: LEDGER_DB_OWNER
+              value: ledger_owner
+            - name: LEDGER_DB_OWNER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: ledger-owner-password}}
+          securityContext: {{- include "pikepayment.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: ledger-service
+          image: "{{ .Values.image.registry }}/ledger-service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: grpc, containerPort: 9090}
+          env:
+            {{- include "pikepayment.env" . | nindent 12 }}
+            - name: SPRING_FLYWAY_ENABLED
+              value: "false"
+            - name: LEDGER_DB_URL
+              value: jdbc:postgresql://{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/ledger
+            - name: LEDGER_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: ledger-app-password}}
+            - name: LEDGER_GRPC_PORT
+              value: "9090"
+            - name: SETTLEMENT_DIRECTORY
+              value: /settlements
+          {{- include "pikepayment.lifecycle" . | nindent 10 }}
+          securityContext: {{- include "pikepayment.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: settlements, mountPath: /settlements, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        # Replace with the volume on which the provider's files arrive.
+        - {name: settlements, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger-service
+spec:
+  clusterIP: None # headless: DNS answers with the pods themselves
+  selector: {app: ledger-service}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: grpc, port: 9090, targetPort: grpc}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ledger-service
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: ledger-service}

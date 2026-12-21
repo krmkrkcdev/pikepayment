@@ -2,6 +2,7 @@ package io.pikepayment.system;
 
 import static io.gatling.javaapi.core.CoreDsl.StringBody;
 import static io.gatling.javaapi.core.CoreDsl.constantUsersPerSec;
+import static io.gatling.javaapi.core.CoreDsl.global;
 import static io.gatling.javaapi.core.CoreDsl.scenario;
 import static io.gatling.javaapi.http.HttpDsl.http;
 import static io.gatling.javaapi.http.HttpDsl.status;
@@ -20,6 +21,7 @@ public class AuthorizeSimulation extends Simulation {
                         .body(StringBody("{\"amount\":10000,\"currency\":\"TRY\",\"cardToken\":\"tok_ok\",\"autoCapture\":false}"))
                         .check(status().is(201)))
                 .injectOpen(constantUsersPerSec(Integer.getInteger("rate")).during(Integer.getInteger("seconds"))))
-                .protocols(http.baseUrl(System.getProperty("baseUrl")).shareConnections());
+                .protocols(http.baseUrl(System.getProperty("baseUrl")).shareConnections())
+                .assertions(global().failedRequests().count().is(0L));
     }
 }

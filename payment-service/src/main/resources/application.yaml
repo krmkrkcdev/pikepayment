@@ -4,6 +4,9 @@ spring:
   threads:
     virtual:
       enabled: true
+  lifecycle:
+    # Requests and messages in progress get this long to finish after SIGTERM.
+    timeout-per-shutdown-phase: 20s
   datasource:
     # Runtime user: no DDL rights. Migrations run as the owner, see spring.flyway.
     url: ${PAYMENTS_DB_URL:jdbc:postgresql://localhost:15433/payments}

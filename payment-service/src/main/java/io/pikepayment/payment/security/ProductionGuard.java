@@ -18,7 +18,8 @@ public class ProductionGuard implements EnvironmentPostProcessor, Ordered {
         if (!environment.acceptsProfiles(Profiles.of("prod"))) {
             return;
         }
-        List<String> unsafe = SECRETS.stream().filter(name -> {
+        boolean migrates = environment.getProperty("spring.flyway.enabled", Boolean.class, true);
+        List<String> unsafe = SECRETS.stream().filter(name -> migrates || !name.startsWith("spring.flyway.")).filter(name -> {
             String value = environment.getProperty(name, "");
             return value.isBlank() || value.startsWith("dev-") || value.equals("payments_app") || value.equals("payments_owner");
         }).toList();

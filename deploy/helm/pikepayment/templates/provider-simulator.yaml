@@ -1,0 +1,50 @@
+{{- if .Values.providerSimulator.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: provider-simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: provider-simulator}
+  template:
+    metadata:
+      labels: {app: provider-simulator}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: provider-simulator
+          image: "{{ .Values.image.registry }}/provider-simulator:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - name: SERVER_PORT
+              value: "8080"
+            - name: PROVIDER_DB_URL
+              value: jdbc:postgresql://{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/provider
+            - name: PROVIDER_CALLBACK_URL
+              value: http://payment-service:8080/provider/callbacks
+            - name: PROVIDER_CALLBACK_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: provider-callback-secret}}
+            - name: PROVIDER_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: provider-app-password}}
+            - name: PROVIDER_DB_OWNER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: provider-owner-password}}
+          {{- include "pikepayment.lifecycle" . | nindent 10 }}
+          securityContext: {{- include "pikepayment.securityContext" . | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: provider-simulator
+spec:
+  selector: {app: provider-simulator}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- end }}

@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /** One service in its own JVM, so it can really be killed. */
 final class ServiceProcess implements AutoCloseable {
@@ -39,6 +40,20 @@ final class ServiceProcess implements AutoCloseable {
     ServiceProcess withJvmOptions(String... options) {
         command.addAll(1, List.of(options));
         return this;
+    }
+
+    /** Runs the "migrate" step of a service to its end. */
+    static void migrate(String name, Map<String, String> environment) throws IOException, InterruptedException {
+        ServiceProcess step = new ServiceProcess(name, 0);
+        List<String> command = new ArrayList<>(step.command.subList(0, step.command.size() - 1));
+        command.add("migrate");
+        Path log = Files.createDirectories(Path.of("target/logs")).resolve(name + "-migrate.log");
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+        builder.environment().putAll(environment);
+        int exit = builder.start().waitFor();
+        if (exit != 0) {
+            throw new IllegalStateException("migration of " + name + " ended with " + exit + ", see " + log);
+        }
     }
 
     static int freePort() throws IOException {
