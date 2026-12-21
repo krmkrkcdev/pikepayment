@@ -6,9 +6,12 @@ import static io.pikepayment.payment.domain.OperationType.VOID;
 import static io.pikepayment.payment.domain.PaymentStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.pikepayment.contracts.messages.v1.CapturePosted;
+import io.pikepayment.contracts.messages.v1.PostCapture;
 import io.pikepayment.payment.domain.OperationType;
 import io.pikepayment.payment.domain.Outcome;
 import io.pikepayment.payment.domain.PaymentStatus;
+import io.pikepayment.payment.messaging.SagaMessages;
 import io.pikepayment.payment.store.Operation;
 import io.pikepayment.payment.store.PaymentStore;
 import java.time.Clock;
@@ -18,6 +21,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -36,6 +40,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -46,7 +51,8 @@ import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Recovery is called by hand and time is moved by hand, so every interleaving here is exact. */
-@SpringBootTest(properties = "payment.recovery.enabled=false")
+@SpringBootTest(properties = {"payment.recovery.enabled=false", "messaging.relay-enabled=false",
+        "spring.rabbitmq.listener.simple.auto-startup=false"})
 @AutoConfigureMockMvc
 @Import(PaymentFlowIT.Fakes.class)
 class PaymentFlowIT {
@@ -117,6 +123,10 @@ class PaymentFlowIT {
     Operations operations;
     @Autowired
     PaymentStore store;
+    @Autowired
+    SagaMessages saga;
+    @Autowired
+    JdbcTemplate jdbc;
 
     private MockMvcTester http;
     private String apiKey;
@@ -124,9 +134,10 @@ class PaymentFlowIT {
     @BeforeEach
     void newMerchant() {
         provider.reset();
-        while (recovery.executePlanned() > 0) {
+        while (deliverMessages() > 0) {
             // The tests share one database: finish what the previous test has left behind.
         }
+        jdbc.update("DELETE FROM outbox");
         provider.reset();
         http = MockMvcTester.create(mockMvc);
         apiKey = createMerchant();
@@ -138,7 +149,7 @@ class PaymentFlowIT {
     void anApprovedPaymentIsCapturedAutomatically() {
         UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 201);
         assertThat(status(id)).isEqualTo(CAPTURING);
-        recovery.executePlanned();
+        deliverMessages();
         assertThat(status(id)).isEqualTo(CAPTURED);
         assertThat(provider.sent).extracting(Operation::type).containsExactly(AUTHORIZE, CAPTURE);
     }
@@ -150,7 +161,7 @@ class PaymentFlowIT {
         for (int i = 0; i < 2; i++) {
             assertThat(post("/v1/payments/" + captured + "/capture")).hasStatus(202);
             assertThat(post("/v1/payments/" + voided + "/void")).hasStatus(202);
-            recovery.executePlanned();
+            deliverMessages();
         }
         assertThat(status(captured)).isEqualTo(CAPTURED);
         assertThat(status(voided)).isEqualTo(VOIDED);
@@ -163,9 +174,9 @@ class PaymentFlowIT {
     void aDeclinedCaptureIsCompensatedWithAVoid() {
         UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 201);
         provider.onSend = o -> o.type() == CAPTURE ? new Outcome.Declined(UUID.randomUUID(), "no", Instant.now()) : provider.approve(o);
-        recovery.executePlanned();
+        deliverMessages();
         assertThat(status(id)).isEqualTo(VOIDING);
-        recovery.executePlanned();
+        deliverMessages();
         assertThat(status(id)).isEqualTo(VOIDED);
     }
 
@@ -207,7 +218,7 @@ class PaymentFlowIT {
         UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 202);
         clock.advance(Duration.ofSeconds(16)); // validity 10 s + margin 5 s
         recovery.resolveOverdue();
-        recovery.executePlanned();
+        deliverMessages();
         assertThat(status(id)).isEqualTo(FAILED);
         assertThat(provider.sent).hasSize(1);
     }
@@ -216,14 +227,14 @@ class PaymentFlowIT {
     void aCaptureThatNeverArrivedIsSentAgainAsANewOperation() {
         UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 201);
         provider.onSend = o -> new Outcome.Unknown("timeout");
-        recovery.executePlanned();
+        deliverMessages();
         assertThat(status(id)).isEqualTo(CAPTURE_UNKNOWN);
         UUID first = provider.last().id();
 
         clock.advance(Duration.ofSeconds(16));
         recovery.resolveOverdue();
         provider.onSend = provider::approve;
-        recovery.executePlanned();
+        deliverMessages();
         assertThat(status(id)).isEqualTo(CAPTURED);
         assertThat(provider.last().id()).isNotEqualTo(first);
         assertThat(provider.last().attempt()).isEqualTo(2);
@@ -280,7 +291,7 @@ class PaymentFlowIT {
     @Test
     void theSameKeyReturnsTheFirstAnswerWordForWord() {
         MvcTestResult first = create("key", body(10_000, "tok_ok", true));
-        recovery.executePlanned();
+        deliverMessages();
         MvcTestResult second = create("key", "{\"cardToken\":\"tok_ok\", \"currency\":\"TRY\", \"amount\":10000}");
         assertThat(text(second)).isEqualTo(text(first));
         assertThat(second).hasStatus(201).hasHeader("Idempotent-Replayed", "true");
@@ -326,8 +337,7 @@ class PaymentFlowIT {
     @Test
     void twoInstancesNeverSendTheSameOperation() throws Exception {
         UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 201);
-        UUID operation = store.plannedOperations(100, clock.instant()).stream()
-                .filter(o -> store.operation(o).paymentId().equals(id)).findFirst().orElseThrow();
+        UUID operation = jdbc.queryForObject("SELECT id FROM provider_operation WHERE payment_id = ? AND type = 'CAPTURE'", UUID.class, id);
         CyclicBarrier start = new CyclicBarrier(8);
         try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
             List<Callable<Void>> calls = new ArrayList<>();
@@ -379,7 +389,65 @@ class PaymentFlowIT {
         assertThat(provider.sent).isEmpty();
     }
 
+    // --- messages
+
+    @Test
+    void aCommandDeliveredTwiceIsExecutedOnce() throws Exception {
+        UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 201);
+        byte[] command = jdbc.queryForObject("SELECT payload FROM outbox WHERE routing_key = 'payment.commands'", byte[].class);
+        saga.executeOperation(command);
+        saga.executeOperation(command);
+        assertThat(provider.sent(CAPTURE)).isEqualTo(1);
+        assertThat(status(id)).isEqualTo(CAPTURED);
+    }
+
+    @Test
+    void aCaptureIsAnnouncedToTheLedgerOnceAndCompletedByItsAnswer() throws Exception {
+        UUID id = idOf(create("key", body(10_000, "tok_ok", true)), 201);
+        deliverMessages();
+        List<byte[]> toLedger = jdbc.query("SELECT payload FROM outbox WHERE routing_key = 'ledger.commands'", (rs, n) -> rs.getBytes(1));
+        assertThat(toLedger).hasSize(1);
+        PostCapture command = PostCapture.parseFrom(toLedger.getFirst());
+        assertThat(command.getPaymentId()).isEqualTo(id.toString());
+        assertThat(command.getAmount()).isEqualTo(10_000);
+        assertThat(command.getCommission()).isEqualTo(275);
+
+        byte[] answer = CapturePosted.newBuilder().setPaymentId(id.toString()).setOperationId(command.getOperationId()).build().toByteArray();
+        UUID messageId = UUID.randomUUID();
+        saga.capturePosted(messageId, answer);
+        saga.capturePosted(messageId, answer);
+        assertThat(status(id)).isEqualTo(COMPLETED);
+    }
+
+    @Test
+    void anAuthorizationWhoseProcessDiedBeforeSendingIsSentByRecovery() {
+        UUID id = idOf(create("key", body(10_000, "tok_ok", false)), 201);
+        // Back to the moment after planning: this is all that such a crash leaves behind.
+        jdbc.update("UPDATE provider_operation SET status = 'PLANNED' WHERE payment_id = ?", id);
+        jdbc.update("UPDATE payment SET status = 'AUTHORIZING' WHERE id = ?", id);
+        provider.reset();
+        assertThat(recovery.executeOrphans()).isZero(); // may still belong to a live request
+        clock.advance(Duration.ofSeconds(6));
+        assertThat(recovery.executeOrphans()).isEqualTo(1);
+        assertThat(status(id)).isEqualTo(AUTHORIZED);
+    }
+
     // --- helpers
+
+    /** Plays the broker: hands every command in the outbox to its consumer. */
+    private int deliverMessages() {
+        List<Map.Entry<Long, byte[]>> commands = jdbc.query("SELECT seq, payload FROM outbox WHERE routing_key = 'payment.commands' ORDER BY seq",
+                (rs, n) -> Map.entry(rs.getLong(1), rs.getBytes(2)));
+        commands.forEach(c -> {
+            try {
+                saga.executeOperation(c.getValue());
+            } catch (com.google.protobuf.InvalidProtocolBufferException e) {
+                throw new IllegalStateException(e);
+            }
+            jdbc.update("DELETE FROM outbox WHERE seq = ?", c.getKey());
+        });
+        return commands.size();
+    }
 
     private String createMerchant() {
         MvcTestResult result = http.post().uri("/admin/merchants").header("X-Admin-Token", "dev-admin-token")

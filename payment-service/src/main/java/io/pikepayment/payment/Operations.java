@@ -1,9 +1,13 @@
 package io.pikepayment.payment;
 
+import io.pikepayment.contracts.messages.v1.ExecuteOperation;
+import io.pikepayment.contracts.messages.v1.PostCapture;
 import io.pikepayment.payment.domain.OperationType;
 import io.pikepayment.payment.domain.Outcome;
 import io.pikepayment.payment.domain.PaymentFlow;
 import io.pikepayment.payment.domain.PaymentStatus;
+import io.pikepayment.payment.messaging.Outbox;
+import io.pikepayment.payment.messaging.Topology;
 import io.pikepayment.payment.provider.Provider;
 import io.pikepayment.payment.store.Operation;
 import io.pikepayment.payment.store.Payment;
@@ -30,13 +34,16 @@ public class Operations {
     private static final Logger log = LoggerFactory.getLogger(Operations.class);
 
     private final PaymentStore store;
+    private final Outbox outbox;
     private final Provider provider;
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final PaymentProperties properties;
 
-    public Operations(PaymentStore store, Provider provider, TransactionTemplate transaction, Clock clock, PaymentProperties properties) {
+    public Operations(PaymentStore store, Outbox outbox, Provider provider, TransactionTemplate transaction, Clock clock,
+                      PaymentProperties properties) {
         this.store = store;
+        this.outbox = outbox;
         this.provider = provider;
         this.transaction = transaction;
         this.clock = clock;
@@ -102,6 +109,13 @@ public class Operations {
             if (decision.next() != payment.status()) {
                 store.move(payment, decision.next(), decision.reason());
             }
+            if (decision.next() == PaymentStatus.CAPTURED) {
+                // The money has moved, so there is no way back: the ledger entry is retried until it succeeds.
+                outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, PostCapture.newBuilder()
+                        .setOperationId(operationId.toString()).setPaymentId(paymentId.toString())
+                        .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
+                        .setAmount(payment.amount()).setCommission(payment.commission()).build());
+            }
             if (decision.plan() != null) {
                 int attempt = decision.plan() == operation.type() ? operation.attempt() + 1 : 1;
                 plan(store.lockPayment(paymentId), decision.plan(), attempt, decision.reason());
@@ -114,7 +128,9 @@ public class Operations {
         if (payment.status() != type.running()) {
             store.move(payment, type.running(), reason);
         }
-        store.planOperation(payment.id(), type, attempt, payment.amount());
+        UUID operationId = store.planOperation(payment.id(), type, attempt, payment.amount());
+        outbox.add(Topology.EXCHANGE, Topology.PAYMENT_COMMANDS,
+                ExecuteOperation.newBuilder().setOperationId(operationId.toString()).build());
     }
 
     private Duration delay(int checks) {

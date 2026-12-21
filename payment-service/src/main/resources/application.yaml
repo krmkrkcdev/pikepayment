@@ -9,6 +9,23 @@ spring:
     url: ${PAYMENTS_DB_URL:jdbc:postgresql://localhost:15433/payments}
     username: ${PAYMENTS_DB_USER:payments_app}
     password: ${PAYMENTS_DB_PASSWORD:payments_app}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:15673}
+    username: ${RABBITMQ_USER:pikepayment}
+    password: ${RABBITMQ_PASSWORD:pikepayment}
+    # The broker confirms that it has stored a message, and returns one that no queue wanted.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 20
+        concurrency: 4
+        # Queues are declared on the first connection; a broker that is down must not stop the service.
+        missing-queues-fatal: false
   flyway:
     user: ${PAYMENTS_DB_OWNER:payments_owner}
     password: ${PAYMENTS_DB_OWNER_PASSWORD:payments_owner}
@@ -43,3 +60,6 @@ payment:
     first-check: 1s
     max-check-interval: 1m
     give-up-after: 24h
+
+messaging:
+  relay-interval: 100ms

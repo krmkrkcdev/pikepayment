@@ -129,10 +129,10 @@ public class PaymentStore {
     }
 
     /** An authorization is normally sent by the request that created it; an old one belongs to a process that died. */
-    public List<UUID> plannedOperations(int limit, Instant authorizationsBefore) {
+    public List<UUID> orphanedAuthorizations(int limit, Instant createdBefore) {
         return jdbc.query("""
-                SELECT id FROM provider_operation WHERE status = 'PLANNED' AND (type <> 'AUTHORIZE' OR created_at < ?)
-                ORDER BY created_at LIMIT ?""", (rs, n) -> rs.getObject(1, UUID.class), utc(authorizationsBefore), limit);
+                SELECT id FROM provider_operation WHERE status = 'PLANNED' AND type = 'AUTHORIZE' AND created_at < ?
+                ORDER BY created_at LIMIT ?""", (rs, n) -> rs.getObject(1, UUID.class), utc(createdBefore), limit);
     }
 
     /** Takes operations whose answer is overdue. The lease keeps other instances away while we ask the provider. */
