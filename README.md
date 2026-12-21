@@ -81,7 +81,20 @@ Docker and JDK 21 are required.
 
 The demo starts everything and shows a normal payment, a repeated request, a lost answer, a refund and the merchant's balance.
 
+### Watch one payment
+
+```bash
+./demo.sh --journey
+```
+
+Then open http://localhost:18081/demo. Pick what should go wrong (a lost answer, a lost request, late processing, a refused capture and four more), start a payment and watch it live. The page puts three separate books side by side: our state changes and calls to the provider, the double-entry ledger, and the provider's own records. Four checks compare them: charged at most once, every entry balanced, our record equal to the provider's, the ledger equal to the provider's. All eight scenarios ended with every check passing when they were run against the real services.
+
+![The payment journey page after a lost answer and a refund](docs/images/journey.png)
+
+The page and its endpoints exist only with `DEMO_ENABLED=true`, because they need no login. The `prod` profile refuses to start with it.
+
 ## Documentation
 
 - [Architecture decisions](docs/adr), thirteen of them
 - [Illustrated guide in Turkish](docs/tr/README.md): every technology used here, how it works and why it was chosen
+- [The payment journey page](docs/tr/11-odeme-yolculugu.md) (in Turkish): what each part of the page shows

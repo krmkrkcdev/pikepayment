@@ -23,6 +23,9 @@ public class ProductionGuard implements EnvironmentPostProcessor, Ordered {
             String value = environment.getProperty(name, "");
             return value.isBlank() || value.startsWith("dev-") || value.equals("payments_app") || value.equals("payments_owner");
         }).toList();
+        if (environment.getProperty("payment.demo.enabled", Boolean.class, false)) {
+            throw new IllegalStateException("refusing to start in production with the demo pages, which need no login");
+        }
         if (!unsafe.isEmpty()) {
             throw new IllegalStateException("refusing to start in production with default secrets: " + unsafe);
         }

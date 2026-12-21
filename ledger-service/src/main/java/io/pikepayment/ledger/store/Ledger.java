@@ -9,7 +9,10 @@ import io.pikepayment.ledger.domain.ReferenceConflictException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +72,30 @@ public class Ledger {
     }
 
     @Transactional(readOnly = true)
+    public record Line(String account, String direction, long amount, String currency) {
+    }
+
+    public record BookedEntry(String reference, String kind, Instant createdAt, List<Line> lines) {
+    }
+
+    /** Every entry of a payment, oldest first. */
+    public List<BookedEntry> entriesOf(UUID paymentId) {
+        Map<UUID, BookedEntry> entries = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT e.id, e.reference, e.kind, e.created_at, a.type, p.direction, p.amount, p.currency
+                FROM journal_entry e JOIN posting p ON p.entry_id = e.id JOIN account a ON a.id = p.account_id
+                WHERE e.payment_id = ? ORDER BY e.created_at, e.id, p.line_no""", rs -> {
+            UUID id = rs.getObject(1, UUID.class);
+            BookedEntry entry = entries.get(id);
+            if (entry == null) {
+                entry = new BookedEntry(rs.getString(2), rs.getString(3), rs.getTimestamp(4).toInstant(), new ArrayList<>());
+                entries.put(id, entry);
+            }
+            entry.lines().add(new Line(rs.getString(5), rs.getString(6), rs.getLong(7), rs.getString(8)));
+        }, paymentId);
+        return List.copyOf(entries.values());
+    }
+
     public long balance(Account account) {
         return jdbc.queryForObject("SELECT coalesce(sum(balance), 0)::bigint FROM account_balance WHERE account_id = ?",
                 Long.class, account.id());

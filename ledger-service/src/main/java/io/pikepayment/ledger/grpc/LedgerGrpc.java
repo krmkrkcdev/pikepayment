@@ -2,9 +2,13 @@ package io.pikepayment.ledger.grpc;
 
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import io.pikepayment.contracts.ledger.v1.Entry;
 import io.pikepayment.contracts.ledger.v1.GetBalanceRequest;
 import io.pikepayment.contracts.ledger.v1.GetBalanceResponse;
 import io.pikepayment.contracts.ledger.v1.LedgerServiceGrpc;
+import io.pikepayment.contracts.ledger.v1.Line;
+import io.pikepayment.contracts.ledger.v1.ListEntriesRequest;
+import io.pikepayment.contracts.ledger.v1.ListEntriesResponse;
 import io.pikepayment.contracts.ledger.v1.RecordPayoutRequest;
 import io.pikepayment.contracts.ledger.v1.RecordPayoutResponse;
 import io.pikepayment.contracts.ledger.v1.ReserveRefundRequest;
@@ -63,6 +67,20 @@ public class LedgerGrpc extends LedgerServiceGrpc.LedgerServiceImplBase {
                     .setAvailable(ledger.balance(Account.merchant(AccountType.MERCHANT_PAYABLE, merchant, currency)))
                     .setReservedForRefunds(ledger.balance(Account.merchant(AccountType.REFUND_RESERVE, merchant, currency)))
                     .build();
+        });
+    }
+
+    @Override
+    public void listEntries(ListEntriesRequest r, StreamObserver<ListEntriesResponse> response) {
+        answer(response, () -> {
+            ListEntriesResponse.Builder entries = ListEntriesResponse.newBuilder();
+            for (Ledger.BookedEntry e : ledger.entriesOf(UUID.fromString(r.getPaymentId()))) {
+                Entry.Builder entry = Entry.newBuilder().setReference(e.reference()).setKind(e.kind()).setCreatedAt(e.createdAt().toEpochMilli());
+                e.lines().forEach(l -> entry.addLines(Line.newBuilder().setAccount(l.account()).setDirection(l.direction())
+                        .setAmount(l.amount()).setCurrency(l.currency())));
+                entries.addEntries(entry);
+            }
+            return entries.build();
         });
     }
 

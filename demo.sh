@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Starts everything and shows the life of three payments. Needs Docker and JDK 21. Ctrl+C or the end of the script stops the services.
+# With --journey it skips the steps and keeps the services running for the payment journey page on http://localhost:18081/demo.
 set -euo pipefail
 cd "$(dirname "$0")"
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 API=http://localhost:18081
 PROVIDER=http://localhost:18083
+journey=false
+[[ "${1:-}" == "--journey" ]] && journey=true
 
 say "Starting PostgreSQL and RabbitMQ, building the services"
 docker compose up -d --wait
@@ -13,13 +16,18 @@ mkdir -p target/demo
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 for service in provider-simulator ledger-service payment-service; do
-  java -Xmx256m -jar $service/target/$service-*.jar > target/demo/$service.log 2>&1 &
+  DEMO_ENABLED=true java -Xmx256m -jar $service/target/$service-*.jar > target/demo/$service.log 2>&1 &
   pids+=($!)
 done
 for port in 18081 18082 18083; do
   for _ in $(seq 90); do curl -fs http://localhost:$port/actuator/health/readiness >/dev/null && continue 2; sleep 1; done
   echo "port $port did not become ready, see target/demo" >&2; exit 1
 done
+
+if $journey; then
+  say "Open http://localhost:18081/demo   (Ctrl+C stops the services)"
+  wait
+fi
 
 field() { sed -E "s/.*\"$1\":\"?([^\",}]+).*/\1/"; }
 key=$(curl -fsS $API/admin/merchants -H 'X-Admin-Token: dev-admin-token' -H 'Content-Type: application/json' \

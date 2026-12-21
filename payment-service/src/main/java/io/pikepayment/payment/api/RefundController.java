@@ -28,7 +28,7 @@ public class RefundController {
 
     public record RefundView(UUID id, UUID paymentId, String status, String reason, long amount, long commissionReturned, Instant createdAt) {
 
-        static RefundView of(Refund r) {
+        public static RefundView of(Refund r) {
             return new RefundView(r.id(), r.paymentId(), r.status().name(), r.statusReason(), r.amount(), r.commissionReturned(), r.createdAt());
         }
     }
