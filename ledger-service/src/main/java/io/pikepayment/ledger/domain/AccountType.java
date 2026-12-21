@@ -13,7 +13,9 @@ public enum AccountType {
     MERCHANT_PAYABLE(CREDIT, true, true),
     /** Merchant money set aside for a refund in progress. Never below zero. */
     REFUND_RESERVE(CREDIT, true, true),
-    COMMISSION_REVENUE(CREDIT, false, false);
+    COMMISSION_REVENUE(CREDIT, false, false),
+    /** What we owe the user of a wallet; its owner is the user. Never below zero, so nobody spends money they do not have. */
+    WALLET(CREDIT, true, true);
 
     private final Direction normalSide;
     private final boolean perMerchant;
