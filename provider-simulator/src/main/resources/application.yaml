@@ -26,3 +26,11 @@ management:
     health:
       probes:
         enabled: true
+
+simulator:
+  # How long a "no answer" fault keeps the caller waiting. Must exceed the caller's read timeout.
+  hang: 3s
+  # How long after the request a "late processing" fault does the work.
+  late-delay: 4s
+  callback-url: ${PROVIDER_CALLBACK_URL:http://localhost:18081/provider/callbacks}
+  callback-secret: ${PROVIDER_CALLBACK_SECRET:dev-callback-secret}
