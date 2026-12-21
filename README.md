@@ -33,6 +33,7 @@ flowchart LR
 | `payment-service` | Public API, payment and refund state machines, calls to the provider, webhooks |
 | `ledger-service` | The only record of money. Balanced entries, enforced by PostgreSQL. Reconciliation |
 | `provider-simulator` | Stands for the outside world: loses requests and answers, answers late or twice, and keeps its own books |
+| `wallet-service` | An app built on top: people sign up, top up by card, send money to each other and withdraw. React screens. Holds no money itself |
 
 Java 21, Spring Boot 4.2, PostgreSQL 17, RabbitMQ 4.4, gRPC, Spring Batch, OpenTelemetry. [Why RabbitMQ and not Kafka](docs/adr/0007-rabbitmq-not-kafka.md).
 
@@ -69,7 +70,7 @@ Stated plainly, because a claim without a run is not evidence. The chaos test ab
 
 ## Run it
 
-Docker and JDK 21 are required.
+Docker and JDK 21 are required; Node.js too for the wallet screens.
 
 ```bash
 ./mvnw verify
@@ -93,8 +94,23 @@ Then open http://localhost:18081/demo. Pick what should go wrong (a lost answer,
 
 The page and its endpoints exist only with `DEMO_ENABLED=true`, because they need no login. The `prod` profile refuses to start with it.
 
+### Use the wallet
+
+```bash
+./demo.sh --wallet
+```
+
+Then open http://localhost:18084, sign up and top up with one of the test cards; each one makes the fake bank fail in another way. A top-up is a card payment to the wallet, which is a merchant of the payment service, so everything above protects it too. The balance is read from the ledger every time; the wallet service keeps no copy of it ([ADR 0014](docs/adr/0014-wallet-balances-live-in-the-ledger.md)). Every request gets its own id before anything is called, and every retry carries the same id, so a lost answer or a double click moves the money once.
+
+Run against the real services, all six test cards ended as the guide describes, with the four checks of the journey page passing for each payment and the fake bank counting no duplicate charge. The link on a top-up opens the same payment on the journey page.
+
+| Home | A top-up whose answer from the bank was lost |
+|---|---|
+| ![The wallet's home page](docs/images/wallet-home.jpg) | ![A completed top-up](docs/images/wallet-top-up.jpg) |
+
 ## Documentation
 
-- [Architecture decisions](docs/adr), thirteen of them
+- [Architecture decisions](docs/adr), fourteen of them
 - [Illustrated guide in Turkish](docs/tr/README.md): every technology used here, how it works and why it was chosen
 - [The payment journey page](docs/tr/11-odeme-yolculugu.md) (in Turkish): what each part of the page shows
+- [The wallet](docs/tr/12-cuzdan.md) (in Turkish): top-up, transfer and withdrawal flows, sessions, and what is left out
