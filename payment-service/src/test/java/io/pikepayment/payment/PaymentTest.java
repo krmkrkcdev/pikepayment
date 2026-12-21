@@ -46,6 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** Recovery is called by hand and time is moved by hand, so every interleaving here is exact. */
 @SpringBootTest(properties = {"payment.recovery.enabled=false", "messaging.relay-enabled=false",
         "spring.rabbitmq.listener.simple.auto-startup=false",
+        // No broker: a test plays it by hand. Port 1 is never open, so a broker left running by the demo is not reached.
+        "spring.rabbitmq.port=1",
         "payment.webhook.trusted-hosts=localhost", "payment.webhook.http-allowed=true", "payment.demo.enabled=true"})
 @AutoConfigureMockMvc
 @Import(PaymentTest.Fakes.class)
