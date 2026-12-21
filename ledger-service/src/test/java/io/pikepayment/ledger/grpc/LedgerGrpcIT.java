@@ -2,6 +2,7 @@ package io.pikepayment.ledger.grpc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.grpc.Grpc;
 import io.grpc.InsecureChannelCredentials;
@@ -10,13 +11,17 @@ import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.pikepayment.contracts.ledger.v1.Entry;
 import io.pikepayment.contracts.ledger.v1.GetBalanceRequest;
 import io.pikepayment.contracts.ledger.v1.LedgerServiceGrpc;
+import io.pikepayment.contracts.ledger.v1.Line;
+import io.pikepayment.contracts.ledger.v1.ListEntriesRequest;
 import io.pikepayment.contracts.ledger.v1.RecordPayoutRequest;
 import io.pikepayment.contracts.ledger.v1.ReserveRefundRequest;
 import io.pikepayment.ledger.PostgresTest;
 import io.pikepayment.ledger.domain.Currency;
 import io.pikepayment.ledger.domain.Entries;
+import io.pikepayment.ledger.domain.EntryKind;
 import io.pikepayment.ledger.store.Ledger;
 import java.io.IOException;
 import java.util.UUID;
@@ -51,6 +56,27 @@ class LedgerGrpcIT extends PostgresTest {
     void stop() {
         channel.shutdownNow();
         server.shutdownNow();
+    }
+
+    @Test
+    void theEntriesOfAPaymentComeInTheOrderTheyWereBooked() {
+        UUID payment = UUID.randomUUID();
+        UUID refund = UUID.randomUUID();
+        ledger.post(Entries.capture(UUID.randomUUID(), payment, merchant, Currency.TRY, 10_000, 275));
+        var reservation = Entries.reserveRefund(refund, payment, merchant, Currency.TRY, 3_890);
+        ledger.post(reservation);
+        ledger.post(reservation.reversal("refund-release:" + refund, EntryKind.REFUND_RELEASE));
+
+        var entries = client.listEntries(ListEntriesRequest.newBuilder().setPaymentId(payment.toString()).build()).getEntriesList();
+
+        assertThat(entries).extracting(Entry::getKind).containsExactly("CAPTURE", "REFUND_RESERVATION", "REFUND_RELEASE");
+        assertThat(entries.getFirst().getLinesList()).extracting(Line::getAccount, Line::getDirection, Line::getAmount).containsExactly(
+                tuple("PROVIDER_RECEIVABLE", "D", 10_000L), tuple("MERCHANT_PAYABLE", "C", 9_725L), tuple("COMMISSION_REVENUE", "C", 275L));
+        assertThat(entries).allSatisfy(e -> assertThat(e.getLinesList().stream()
+                .mapToLong(l -> l.getDirection().equals("D") ? l.getAmount() : -l.getAmount()).sum()).isZero());
+        assertThat(client.listEntries(ListEntriesRequest.newBuilder().setPaymentId(UUID.randomUUID().toString()).build()).getEntriesList()).isEmpty();
+        assertThatThrownBy(() -> client.listEntries(ListEntriesRequest.newBuilder().setPaymentId("nope").build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
     }
 
     @Test

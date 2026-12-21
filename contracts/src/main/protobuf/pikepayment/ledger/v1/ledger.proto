@@ -19,6 +19,8 @@ service LedgerService {
   rpc ReserveRefund(ReserveRefundRequest) returns (ReserveRefundResponse);
   rpc RecordPayout(RecordPayoutRequest) returns (RecordPayoutResponse);
   rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+  // Every entry that belongs to a payment, oldest first. Read only.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
 }
 
 message ReserveRefundRequest {
@@ -48,4 +50,29 @@ message GetBalanceRequest {
 message GetBalanceResponse {
   int64 available = 1;
   int64 reserved_for_refunds = 2;
+}
+
+message ListEntriesRequest {
+  string payment_id = 1;
+}
+
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+}
+
+message Entry {
+  string reference = 1;
+  string kind = 2;
+  // Milliseconds since the epoch.
+  int64 created_at = 3;
+  repeated Line lines = 4;
+}
+
+message Line {
+  // The account type, for example MERCHANT_PAYABLE.
+  string account = 1;
+  // D for debit, C for credit.
+  string direction = 2;
+  int64 amount = 3;
+  string currency = 4;
 }
