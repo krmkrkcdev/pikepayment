@@ -17,4 +17,4 @@ Commands that call the provider do not use the inbox. Their guard is the state o
 ## Consequences
 - Polling adds a small delay to every message.
 - Both services contain their own copy of the outbox classes. Only the message contracts are shared. A shared library would save about 200 lines and would tie the releases of the two services together.
-- Inbox rows have to be deleted at some point. They must outlive any possible repetition.
+- Inbox rows are deleted after seven days, far longer than a message can wait in a queue before it is dead-lettered.

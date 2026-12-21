@@ -59,6 +59,23 @@ Hesap basit: 200 thread, her biri 1 saniye bekliyorsa saniyede en çok 200 istek
 
 **JFR** (Java Flight Recorder), JVM'in uçuş kayıt cihazıdır. Kayıtlara göre klasik serviste en çok 278, sanal thread'li serviste en çok 84 gerçek thread vardı.
 
+## Ağ kesintisi
+Sağlayıcıya giden bağlantı, araya konan küçük bir vekil programla kesilir. Kesinti sırasında bağlantı açık kalır ama baytlar kaybolur. Gerçek bir ağ arızası da böyledir: gönderen, isteğinin ulaşıp ulaşmadığını bilemez. Bağlantıyı doğrudan reddetmek daha kolay bir hata olurdu.
+
+```mermaid
+flowchart LR
+    P[payment-service] --> X{{"vekil<br/>kesildi: baytlar kaybolur"}} --> S[sağlayıcı]
+```
+
+400 ödeme gelirken ağ üç kez kesildi, bir keresinde servis de öldürüldü:
+
+| | Sonuç |
+|---|---|
+| Provizyon alan ödeme | 270 (sağlayıcıda da 270) |
+| Sağlayıcıya hiç ulaşmayan, `FAILED` | 130 |
+| Sonucu sorularak öğrenilen | 140 |
+| İki kez provizyon | **0** |
+
 ## Mutasyon testi: testleri kim test ediyor?
 PIT kodu bilerek bozar: `>` yerine `>=` yazar, toplamayı çıkarmaya çevirir. Sonra testleri koşar.
 

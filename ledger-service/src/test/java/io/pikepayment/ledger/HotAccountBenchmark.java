@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -22,10 +23,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Every capture touches the same two platform accounts. How much does it help to spread their balance over several rows?
  *
- * <p>Not part of the build. Run it alone, with nothing else using the machine:
- * {@code ./mvnw -pl contracts,ledger-service verify -Dit.test=HotAccountBenchmark -Dsurefire.skip=true}
+ * <p>Skipped unless asked for: a busy machine makes the numbers worthless. Run it alone, with nothing else using the machine:
+ * {@code ./mvnw -pl contracts,ledger-service verify -Dit.test=HotAccountBenchmark -Dsurefire.skip=true -Dbenchmark=true}
  */
 @TestPropertySource(properties = "spring.datasource.hikari.maximum-pool-size=32")
+@EnabledIfSystemProperty(named = "benchmark", matches = "true")
 class HotAccountBenchmark extends PostgresTest {
 
     private static final int WRITERS = 32;
