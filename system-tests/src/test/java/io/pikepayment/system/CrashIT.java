@@ -44,6 +44,11 @@ class CrashIT {
     private static final String OPEN = """
             SELECT count(*) FROM payment WHERE status NOT IN ('COMPLETED', 'DECLINED', 'FAILED', 'VOIDED', 'MANUAL_REVIEW')""";
 
+    private static final String OPEN_REFUNDS = """
+            SELECT count(*) FROM refund WHERE status NOT IN ('COMPLETED', 'REJECTED', 'FAILED', 'MANUAL_REVIEW')""";
+
+    private static final int REFUNDS = 100;
+
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = new JsonMapper();
 
@@ -84,8 +89,12 @@ class CrashIT {
 
                 try (Connection payments = DriverManager.getConnection(database + "payments", "postgres", postgres.getPassword());
                      Connection books = DriverManager.getConnection(database + "ledger", "postgres", postgres.getPassword())) {
-                    awaitNoOpenPayment(payments);
+                    awaitNone(payments, OPEN);
                     verify(payments, books, json.readTree(get(provider, "/admin/audit")));
+
+                    refundUnderFire(payment, apiKey, payments, List.of(() -> restart(ledger), () -> restart(payment)));
+                    awaitNone(payments, OPEN_REFUNDS);
+                    verifyRefunds(payments, books, json.readTree(get(provider, "/admin/audit")));
                 }
             }
         }
@@ -138,9 +147,13 @@ class CrashIT {
 
     /** What a careful client does: after any doubt, repeat the request with the same key. */
     private void payUntilAnswered(ServiceProcess payment, String apiKey, String key) throws InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(payment.uri("/v1/payments")).timeout(Duration.ofSeconds(5))
+        sendUntilAnswered(payment, "/v1/payments", apiKey, key, "{\"amount\":10000,\"currency\":\"TRY\",\"cardToken\":\"tok_ok\"}");
+    }
+
+    private void sendUntilAnswered(ServiceProcess payment, String path, String apiKey, String key, String body) throws InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(payment.uri(path)).timeout(Duration.ofSeconds(5))
                 .header("Authorization", "Bearer " + apiKey).header("Idempotency-Key", key).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"amount\":10000,\"currency\":\"TRY\",\"cardToken\":\"tok_ok\"}")).build();
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         while (true) {
             try {
                 int status = http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode();
@@ -155,10 +168,54 @@ class CrashIT {
         }
     }
 
-    private static void awaitNoOpenPayment(Connection payments) throws Exception {
+    private void refundUnderFire(ServiceProcess payment, String apiKey, Connection payments, List<Disaster> disasters) throws Exception {
+        List<String> ids = new ArrayList<>();
+        try (ResultSet rs = payments.createStatement().executeQuery(
+                "SELECT id FROM payment WHERE status = 'COMPLETED' ORDER BY id LIMIT " + REFUNDS)) {
+            while (rs.next()) {
+                ids.add(rs.getString(1));
+            }
+        }
+        assertThat(ids).hasSize(REFUNDS);
+        AtomicInteger answered = new AtomicInteger();
+        try (ExecutorService threads = Executors.newFixedThreadPool(CLIENTS)) {
+            List<Future<?>> clients = new ArrayList<>();
+            for (String id : ids) {
+                clients.add(threads.submit(() -> {
+                    sendUntilAnswered(payment, "/v1/payments/" + id + "/refunds", apiKey, "refund-" + id, "{\"amount\":4000}");
+                    answered.incrementAndGet();
+                    return null;
+                }));
+            }
+            for (int d = 0; d < disasters.size(); d++) {
+                while (answered.get() < REFUNDS * (d + 1) / (disasters.size() + 1)) {
+                    Thread.sleep(5);
+                }
+                disasters.get(d).strike();
+            }
+            for (Future<?> client : clients) {
+                client.get();
+            }
+        }
+    }
+
+    private static void verifyRefunds(Connection payments, Connection books, JsonNode audit) throws SQLException {
+        System.out.println("after refunds, provider: " + audit);
+        long completed = number(payments, "SELECT count(*) FROM refund WHERE status = 'COMPLETED'");
+        assertThat(number(payments, "SELECT count(*) FROM refund")).isEqualTo(REFUNDS);
+        assertThat(completed).isPositive();
+        assertThat(audit.get("duplicates").asLong()).as("customers refunded twice").isZero();
+        assertThat(audit.get("approvedRefunds").asLong()).isEqualTo(completed);
+        assertThat(audit.get("refundedAmount").asLong()).isEqualTo(completed * 4_000);
+        assertThat(number(books, """
+                SELECT count(*) FROM journal_entry WHERE kind = 'REFUND'""")).isEqualTo(completed);
+        assertThat(number(books, "SELECT sum(CASE direction WHEN 'D' THEN amount ELSE -amount END) FROM posting")).isZero();
+    }
+
+    private static void awaitNone(Connection payments, String open) throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
-        while (number(payments, OPEN) > 0) {
-            assertThat(System.nanoTime()).as("open payments: %s", byStatus(payments)).isLessThan(deadline);
+        while (number(payments, open) > 0) {
+            assertThat(System.nanoTime()).as("payments: %s", byStatus(payments)).isLessThan(deadline);
             Thread.sleep(200);
         }
     }

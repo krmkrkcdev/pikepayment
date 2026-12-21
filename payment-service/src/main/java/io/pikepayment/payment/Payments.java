@@ -66,7 +66,7 @@ public class Payments {
             long commission = Commission.of(request.amount(), merchant.commissionBps(), merchant.commissionFixed());
             store.insertPayment(new Payment(paymentId, merchant.id(), request.amount(), request.currency(), commission,
                     request.cardToken(), request.autoCapture(), PaymentStatus.AUTHORIZING, null, 0, clock.instant()));
-            return store.planOperation(paymentId, OperationType.AUTHORIZE, 1, request.amount());
+            return store.planOperation(paymentId, null, OperationType.AUTHORIZE, 1, request.amount());
         });
         if (operationId == null) {
             return repeat(merchant, key, request, toJson);
@@ -88,7 +88,7 @@ public class Payments {
         }
         // The first request is still running, or its process died before answering. Either way the payment
         // exists and is being taken care of, so report where it stands instead of starting another one.
-        Payment payment = store.payment(first.paymentId()).orElseThrow();
+        Payment payment = store.payment(first.resourceId()).orElseThrow();
         return new Answer(statusCode(payment), toJson.apply(payment), true);
     }
 
@@ -123,7 +123,7 @@ public class Payments {
                         || payment.status() == PaymentStatus.CAPTURED || payment.status() == PaymentStatus.COMPLETED;
                 case VOID -> payment.status() == PaymentStatus.VOIDING || payment.status() == PaymentStatus.VOID_UNKNOWN
                         || payment.status() == PaymentStatus.VOIDED;
-                case AUTHORIZE -> false;
+                case AUTHORIZE, REFUND -> false;
             };
             if (!repeated) {
                 throw new NotAllowedException("a payment in state " + payment.status() + " does not allow " + type);

@@ -23,4 +23,9 @@ class RecoverySchedule {
     void executeOrphans() {
         recovery.executeOrphans();
     }
+
+    @Scheduled(fixedDelayString = "${payment.recovery.poll-interval}")
+    void reserveAgain() {
+        recovery.reserveAgain();
+    }
 }

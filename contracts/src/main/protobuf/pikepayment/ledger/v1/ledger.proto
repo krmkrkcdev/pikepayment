@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package pikepayment.ledger.v1;
+
+option java_multiple_files = true;
+option java_package = "io.pikepayment.contracts.ledger.v1";
+
+// Questions whose answer is needed before the caller can go on. Everything else travels by message.
+//
+// Every call that changes something is idempotent by its id, because a caller that hits its deadline
+// does not know whether the call took effect. It simply calls again.
+//
+// Errors: FAILED_PRECONDITION  the merchant does not have enough money
+//         ALREADY_EXISTS       the id was used with different content
+//         INVALID_ARGUMENT     the request makes no sense, repeating it will not help
+service LedgerService {
+  // Sets money aside for a refund. This is a reservation and not a question on purpose: a balance that
+  // was merely read may be spent by somebody else before the refund happens.
+  rpc ReserveRefund(ReserveRefundRequest) returns (ReserveRefundResponse);
+  rpc RecordPayout(RecordPayoutRequest) returns (RecordPayoutResponse);
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+}
+
+message ReserveRefundRequest {
+  string refund_id = 1;
+  string payment_id = 2;
+  string merchant_id = 3;
+  string currency = 4;
+  int64 amount = 5;
+}
+
+message ReserveRefundResponse {}
+
+message RecordPayoutRequest {
+  string payout_id = 1;
+  string merchant_id = 2;
+  string currency = 3;
+  int64 amount = 4;
+}
+
+message RecordPayoutResponse {}
+
+message GetBalanceRequest {
+  string merchant_id = 1;
+  string currency = 2;
+}
+
+message GetBalanceResponse {
+  int64 available = 1;
+  int64 reserved_for_refunds = 2;
+}

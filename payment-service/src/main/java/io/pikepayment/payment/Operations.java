@@ -1,17 +1,24 @@
 package io.pikepayment.payment;
 
 import io.pikepayment.contracts.messages.v1.ExecuteOperation;
+import io.pikepayment.contracts.messages.v1.LedgerCommand;
 import io.pikepayment.contracts.messages.v1.PostCapture;
+import io.pikepayment.contracts.messages.v1.PostRefund;
+import io.pikepayment.contracts.messages.v1.ReleaseRefund;
 import io.pikepayment.payment.domain.OperationType;
 import io.pikepayment.payment.domain.Outcome;
 import io.pikepayment.payment.domain.PaymentFlow;
 import io.pikepayment.payment.domain.PaymentStatus;
+import io.pikepayment.payment.domain.RefundFlow;
+import io.pikepayment.payment.domain.RefundStatus;
 import io.pikepayment.payment.messaging.Outbox;
 import io.pikepayment.payment.messaging.Topology;
 import io.pikepayment.payment.provider.Provider;
 import io.pikepayment.payment.store.Operation;
 import io.pikepayment.payment.store.Payment;
 import io.pikepayment.payment.store.PaymentStore;
+import io.pikepayment.payment.store.Refund;
+import io.pikepayment.payment.store.RefundStore;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,16 +41,20 @@ public class Operations {
     private static final Logger log = LoggerFactory.getLogger(Operations.class);
 
     private final PaymentStore store;
+    private final RefundStore refunds;
     private final Outbox outbox;
+    private final Announcements announcements;
     private final Provider provider;
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final PaymentProperties properties;
 
-    public Operations(PaymentStore store, Outbox outbox, Provider provider, TransactionTemplate transaction, Clock clock,
-                      PaymentProperties properties) {
+    public Operations(PaymentStore store, RefundStore refunds, Outbox outbox, Announcements announcements, Provider provider,
+                      TransactionTemplate transaction, Clock clock, PaymentProperties properties) {
         this.store = store;
+        this.refunds = refunds;
         this.outbox = outbox;
+        this.announcements = announcements;
         this.provider = provider;
         this.transaction = transaction;
         this.clock = clock;
@@ -99,28 +110,76 @@ public class Operations {
             }
             if (outcome instanceof Outcome.Unknown) {
                 store.checkAgainAt(operationId, clock.instant().plus(delay(operation.checks())));
-                if (payment.status() != operation.type().running()) {
-                    return; // already marked as unknown, or under manual review
-                }
             } else {
                 store.close(operationId, outcome);
             }
-            PaymentFlow.Decision decision = PaymentFlow.decide(operation.type(), outcome, payment.autoCapture(), operation.attempt());
-            if (decision.next() != payment.status()) {
-                store.move(payment, decision.next(), decision.reason());
-            }
-            if (decision.next() == PaymentStatus.CAPTURED) {
-                // The money has moved, so there is no way back: the ledger entry is retried until it succeeds.
-                outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, PostCapture.newBuilder()
-                        .setOperationId(operationId.toString()).setPaymentId(paymentId.toString())
-                        .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
-                        .setAmount(payment.amount()).setCommission(payment.commission()).build());
-            }
-            if (decision.plan() != null) {
-                int attempt = decision.plan() == operation.type() ? operation.attempt() + 1 : 1;
-                plan(store.lockPayment(paymentId), decision.plan(), attempt, decision.reason());
+            if (operation.type() == OperationType.REFUND) {
+                applyToRefund(payment, refunds.find(operation.refundId()).orElseThrow(), operation, outcome);
+            } else {
+                applyToPayment(payment, operation, outcome);
             }
         });
+    }
+
+    private void applyToPayment(Payment payment, Operation operation, Outcome outcome) {
+        if (outcome instanceof Outcome.Unknown && payment.status() != operation.type().running()) {
+            return; // already marked as unknown, or under manual review
+        }
+        PaymentFlow.Decision decision = PaymentFlow.decide(operation.type(), outcome, payment.autoCapture(), operation.attempt());
+        if (decision.next() != payment.status()) {
+            store.move(payment, decision.next(), decision.reason());
+            announcements.payment(store.payment(payment.id()).orElseThrow());
+        }
+        if (decision.next() == PaymentStatus.CAPTURED) {
+            // The money has moved, so there is no way back: the ledger entry is retried until it succeeds.
+            outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, LedgerCommand.newBuilder().setPostCapture(PostCapture.newBuilder()
+                    .setOperationId(operation.id().toString()).setPaymentId(payment.id().toString())
+                    .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
+                    .setAmount(payment.amount()).setCommission(payment.commission())).build());
+        }
+        if (decision.plan() != null) {
+            int attempt = decision.plan() == operation.type() ? operation.attempt() + 1 : 1;
+            plan(store.lockPayment(payment.id()), decision.plan(), attempt, decision.reason());
+        }
+    }
+
+    private void applyToRefund(Payment payment, Refund refund, Operation operation, Outcome outcome) {
+        if (outcome instanceof Outcome.Unknown && refund.status() != RefundStatus.REFUNDING) {
+            return; // already marked as unknown, or under manual review
+        }
+        RefundFlow.Decision decision = RefundFlow.decide(outcome, operation.attempt());
+        if (decision.next() != refund.status()) {
+            refunds.move(refund, decision.next(), decision.reason());
+        }
+        if (decision.sendAgain()) {
+            planRefund(payment, refund, operation.attempt() + 1);
+        }
+        if (decision.next() == RefundStatus.REFUNDED) {
+            outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, LedgerCommand.newBuilder().setPostRefund(PostRefund.newBuilder()
+                    .setRefundId(refund.id().toString()).setPaymentId(payment.id().toString())
+                    .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
+                    .setAmount(refund.amount()).setCommission(refund.commissionReturned())).build());
+        }
+        if (decision.next() == RefundStatus.FAILED) {
+            announcements.refund(payment, refunds.find(refund.id()).orElseThrow());
+            // Compensation: no money left the provider, so the merchant gets its reserved money back.
+            if (refund.merchantShare() > 0) {
+                outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, LedgerCommand.newBuilder().setReleaseRefund(ReleaseRefund.newBuilder()
+                        .setRefundId(refund.id().toString()).setPaymentId(payment.id().toString())
+                        .setMerchantId(payment.merchantId().toString()).setCurrency(payment.currency())
+                        .setReserved(refund.merchantShare())).build());
+            }
+        }
+    }
+
+    /** Must run in the transaction that holds the lock on the payment. */
+    void planRefund(Payment payment, Refund refund, int attempt) {
+        send(store.planOperation(payment.id(), refund.id(), OperationType.REFUND, attempt, refund.amount()));
+    }
+
+    private void send(UUID operationId) {
+        outbox.add(Topology.EXCHANGE, Topology.PAYMENT_COMMANDS,
+                ExecuteOperation.newBuilder().setOperationId(operationId.toString()).build());
     }
 
     /** Decides on a next operation. Must run in the transaction that holds the lock on the payment. */
@@ -128,9 +187,7 @@ public class Operations {
         if (payment.status() != type.running()) {
             store.move(payment, type.running(), reason);
         }
-        UUID operationId = store.planOperation(payment.id(), type, attempt, payment.amount());
-        outbox.add(Topology.EXCHANGE, Topology.PAYMENT_COMMANDS,
-                ExecuteOperation.newBuilder().setOperationId(operationId.toString()).build());
+        send(store.planOperation(payment.id(), null, type, attempt, payment.amount()));
     }
 
     private Duration delay(int checks) {

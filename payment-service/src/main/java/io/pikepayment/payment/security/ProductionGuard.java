@@ -10,7 +10,7 @@ import org.springframework.core.env.Profiles;
 /** Refuses to start the {@code prod} profile with a secret from this repository. Runs before any bean exists. */
 public class ProductionGuard implements EnvironmentPostProcessor, Ordered {
 
-    private static final List<String> SECRETS = List.of("payment.admin-token", "payment.provider.callback-secret",
+    private static final List<String> SECRETS = List.of("payment.admin-token", "payment.provider.callback-secret", "payment.webhook.encryption-key",
             "spring.datasource.password", "spring.flyway.password");
 
     @Override

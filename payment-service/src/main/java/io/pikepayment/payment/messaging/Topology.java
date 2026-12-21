@@ -23,6 +23,7 @@ public class Topology {
     /** Commands from this service to itself: the steps of the saga. */
     public static final String PAYMENT_COMMANDS = "payment.commands";
     public static final String PAYMENT_LEDGER_EVENTS = "payment.ledger-events";
+    public static final String PAYMENT_WEBHOOKS = "payment.webhooks";
     public static final String LEDGER_COMMANDS = "ledger.commands";
 
     private static final Duration FIRST_RETRY = Duration.ofSeconds(1);
@@ -34,7 +35,7 @@ public class Topology {
         DirectExchange exchange = new DirectExchange(EXCHANGE);
         DirectExchange deadLetters = new DirectExchange(DEAD_LETTERS);
         List<Declarable> all = new java.util.ArrayList<>(List.of(exchange, deadLetters));
-        for (String name : List.of(PAYMENT_COMMANDS, PAYMENT_LEDGER_EVENTS)) {
+        for (String name : List.of(PAYMENT_COMMANDS, PAYMENT_LEDGER_EVENTS, PAYMENT_WEBHOOKS)) {
             Queue queue = queue(name, DELIVERY_LIMIT, FIRST_RETRY, LONGEST_RETRY);
             Queue dead = QueueBuilder.durable(name + ".dead").quorum().build();
             Binding toQueue = BindingBuilder.bind(queue).to(exchange).with(name);

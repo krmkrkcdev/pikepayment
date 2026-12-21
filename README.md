@@ -12,7 +12,9 @@ Fault-tolerant payment infrastructure in Java. One claim, and everything here se
 |---|---|
 | Double-entry ledger with rules enforced by PostgreSQL | done |
 | Payment flow, idempotency, resolution of unknown outcomes | done |
-| RabbitMQ saga, gRPC, refunds, webhooks, reconciliation, Kubernetes | planned |
+| Refunds, payouts and balances over gRPC, signed webhooks | done |
+| RabbitMQ saga with outbox, inbox and dead letters | written; the tests that need a real broker have not been run yet |
+| Reconciliation, tracing, load and chaos tests, Kubernetes | planned |
 
 ## Run the tests
 
@@ -22,7 +24,7 @@ Docker and JDK 21 are required.
 ./mvnw verify
 ```
 
-This includes [CrashIT](system-tests/src/test/java/io/pikepayment/system/CrashIT.java), which kills the payment service while it is taking payments and then compares its books with the provider's.
+This includes [CrashIT](system-tests/src/test/java/io/pikepayment/system/CrashIT.java), which kills services and restarts the broker while payments and refunds are running, and then compares the books of all three parties.
 
 ## Documentation
 

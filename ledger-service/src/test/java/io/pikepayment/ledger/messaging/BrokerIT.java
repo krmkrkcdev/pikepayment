@@ -3,6 +3,8 @@ package io.pikepayment.ledger.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pikepayment.contracts.messages.v1.CapturePosted;
+import io.pikepayment.contracts.messages.v1.LedgerCommand;
+import io.pikepayment.contracts.messages.v1.LedgerEvent;
 import io.pikepayment.contracts.messages.v1.PostCapture;
 import io.pikepayment.ledger.PostgresTest;
 import io.pikepayment.ledger.domain.Account;
@@ -66,11 +68,11 @@ class BrokerIT extends PostgresTest {
     void aCommandIsBookedAndAnsweredOnceAlthoughItArrivesTwice() throws Exception {
         declarePaymentQueue();
         PostCapture command = command();
-        Message message = message(command.toByteArray());
+        Message message = message(wrap(command).toByteArray());
         rabbit.send(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, message);
         rabbit.send(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, message);
 
-        CapturePosted answer = CapturePosted.parseFrom(receiveAnswerTo(command).getBody());
+        CapturePosted answer = LedgerEvent.parseFrom(receiveAnswerTo(command).getBody()).getCapturePosted();
         assertThat(answer.getOperationId()).isEqualTo(command.getOperationId());
         await(() -> depth(Topology.LEDGER_COMMANDS) == 0);
         assertThat(balance()).isEqualTo(9_725);
@@ -132,7 +134,7 @@ class BrokerIT extends PostgresTest {
         declarePaymentQueue();
         PostCapture command = command();
         RABBIT.execInContainer("rabbitmqctl", "stop_app");
-        transaction.executeWithoutResult(tx -> outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, command));
+        transaction.executeWithoutResult(tx -> outbox.add(Topology.EXCHANGE, Topology.LEDGER_COMMANDS, wrap(command)));
         assertThat(RABBIT.execInContainer("rabbitmqctl", "start_app").getExitCode()).isZero();
         await(() -> balance() == 9_725);
     }
@@ -140,6 +142,10 @@ class BrokerIT extends PostgresTest {
     private PostCapture command() {
         return PostCapture.newBuilder().setOperationId(UUID.randomUUID().toString()).setPaymentId(UUID.randomUUID().toString())
                 .setMerchantId(merchant.toString()).setCurrency("TRY").setAmount(10_000).setCommission(275).build();
+    }
+
+    private static LedgerCommand wrap(PostCapture command) {
+        return LedgerCommand.newBuilder().setPostCapture(command).build();
     }
 
     private static Message message(byte[] body) {
@@ -155,7 +161,7 @@ class BrokerIT extends PostgresTest {
 
     private Message receiveAnswerTo(PostCapture command) throws Exception {
         for (Message m = rabbit.receive(Topology.PAYMENT_LEDGER_EVENTS, 20_000); m != null; m = rabbit.receive(Topology.PAYMENT_LEDGER_EVENTS, 20_000)) {
-            if (CapturePosted.parseFrom(m.getBody()).getOperationId().equals(command.getOperationId())) {
+            if (LedgerEvent.parseFrom(m.getBody()).getCapturePosted().getOperationId().equals(command.getOperationId())) {
                 return m;
             }
         }

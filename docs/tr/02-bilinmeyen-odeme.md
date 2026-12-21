@@ -79,7 +79,7 @@ stateDiagram-v2
 Okunaklı kalsın diye bazı oklar çizilmedi. Tam liste [PaymentStatus.java](../../payment-service/src/main/java/io/pikepayment/payment/domain/PaymentStatus.java) dosyasında; güvenli seçenek kalmazsa ödeme `MANUAL_REVIEW` olur ve karar insana kalır.
 
 ## Kanıt
-[CrashIT](../../system-tests/src/test/java/io/pikepayment/system/CrashIT.java) servisleri ayrı süreçler olarak başlatır, 400 ödeme gönderirken `payment-service`i 3 kez `kill -9` ile öldürür. Sağlayıcı çağrıların yaklaşık %40'ında hata üretir. 20 Aralık 2026 tarihli çalıştırmanın sonucu:
+[CrashIT](../../system-tests/src/test/java/io/pikepayment/system/CrashIT.java) servisleri ayrı süreçler olarak başlatır, 400 ödeme gönderirken `payment-service`i 3 kez `kill -9` ile öldürür. Sağlayıcı çağrıların yaklaşık %40'ında hata üretir. 20 Aralık 2026 tarihli çalıştırmanın sonucu (testin, RabbitMQ eklenmeden önceki sürümü):
 
 | Ölçüm | Sonuç |
 |---|---|
