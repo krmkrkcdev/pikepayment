@@ -23,6 +23,7 @@
         <module>ledger-service</module>
         <module>payment-service</module>
         <module>provider-simulator</module>
+        <module>wallet-service</module>
         <!-- Last: it starts the jars that the modules above have built. -->
         <module>system-tests</module>
     </modules>

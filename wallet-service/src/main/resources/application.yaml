@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: wallet-service
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    # Runtime user: no DDL rights. Migrations run as the owner, see spring.flyway.
+    url: ${WALLET_DB_URL:jdbc:postgresql://localhost:15433/wallet}
+    username: ${WALLET_DB_USER:wallet_app}
+    password: ${WALLET_DB_PASSWORD:wallet_app}
+  flyway:
+    user: ${WALLET_DB_OWNER:wallet_owner}
+    password: ${WALLET_DB_OWNER_PASSWORD:wallet_owner}
+
+server:
+  port: 18084
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+wallet:
+  currency: TRY
+  session:
+    ttl: 12h
+    # Only over HTTPS. False for http://localhost; production refuses false.
+    secure-cookie: ${SESSION_SECURE_COOKIE:false}
+  # Browsers send Origin with every request that changes something. Requests from other sites are refused.
+  allowed-origins: ${WALLET_ALLOWED_ORIGINS:http://localhost:18084,http://localhost:5173}
+  password-hash-strength: 12
+  login:
+    max-failures: 5
+    window: 15m
+  ledger:
+    target: ${LEDGER_TARGET:static://localhost:18090}
+    deadline: 1s
+  retry:
+    enabled: true
+    poll-interval: 500ms
+    first-check: 1s
+    max-check-interval: 1m
+    # How long one instance keeps a request to itself while it asks the other services.
+    lease: 30s
