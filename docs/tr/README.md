@@ -15,3 +15,4 @@ Projenin genel resmi için [README.tr.md](../../README.tr.md). Her bölüm tek b
 | [9. Ölçümler](09-olcumler.md) | Bunların işe yaradığını nereden biliyoruz? |
 | [10. Kubernetes](10-kubernetes.md) | Servisi durdurmadan nasıl güncelliyoruz? |
 | [11. Ödeme yolculuğu ekranı](11-odeme-yolculugu.md) | Bir ödemenin başına geleni nasıl görürüz? |
+| [12. Cüzdan](12-cuzdan.md) | Bu altyapının üstünde kullanıcının gördüğü uygulama nasıl durur? |

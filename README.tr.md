@@ -33,6 +33,7 @@ flowchart LR
 | `payment-service` | Dış API, ödeme ve iade durum makineleri, sağlayıcı çağrıları, webhook'lar |
 | `ledger-service` | Paranın tek kaydı. Dengeli kayıtlar, PostgreSQL tarafından zorlanır. Mutabakat |
 | `provider-simulator` | Dış dünyanın yerine geçer: isteği ve cevabı kaybeder, geç ya da iki kez cevap verir, kendi defterini tutar |
+| `wallet-service` | Üstüne kurulan uygulama: kişiler kayıt olur, kartla para yükler, birbirine gönderir ve bankaya çeker. React ekranları var. Parayı kendisi tutmaz |
 
 ## Kanıtlar
 
@@ -53,7 +54,7 @@ Bütün sayılar tek bir MacBook Pro M1 Pro'da (16 GB) ölçüldü. PostgreSQL D
 
 ## Çalıştırma
 
-Docker ve JDK 21 gerekir.
+Docker ve JDK 21 gerekir; cüzdan ekranları için Node.js de.
 
 ```bash
 ./mvnw verify
@@ -74,6 +75,20 @@ Ardından http://localhost:18081/demo adresini açın. Neyin bozulacağını se�
 ![Kaybolan bir cevaptan ve iadeden sonra ödeme yolculuğu ekranı](docs/images/journey.png)
 
 Ekran giriş istemediği için yalnızca `DEMO_ENABLED=true` ile açılır. `prod` profili bu ayarla başlamayı reddeder.
+
+### Cüzdanı kullanmak
+
+```bash
+./demo.sh --wallet
+```
+
+Ardından http://localhost:18084 adresini açın, kayıt olun ve test kartlarından biriyle para yükleyin; her kart sahte bankayı başka bir şekilde bozar. Para yüklemek, ödeme servisinde bir mağaza olan cüzdana kartla ödeme yapmaktır; yukarıdaki her koruma onu da korur. Bakiye her seferinde defterden okunur, cüzdan servisi kopyasını tutmaz ([ADR 0014](docs/adr/0014-wallet-balances-live-in-the-ledger.md)). Her istek bir şey çağrılmadan önce kendi numarasını alır ve her yeniden deneme aynı numarayı taşır; kaybolan bir cevap ya da iki kez basılan düğme parayı bir kez hareket ettirir.
+
+Gerçek servislerle denendiğinde altı test kartının hepsi rehberde anlatıldığı gibi sonuçlandı. Her ödemede yolculuk ekranının dört kontrolü geçti ve sahte banka hiç çift çekim saymadı. Bir yüklemedeki bağlantı aynı ödemeyi yolculuk ekranında açar. Ayrıntılar [rehberin 12. bölümünde](docs/tr/12-cuzdan.md).
+
+| Ana sayfa | Bankanın cevabı kaybolan bir yükleme |
+|---|---|
+| ![Cüzdanın ana sayfası](docs/images/wallet-home.jpg) | ![Tamamlanmış bir yükleme](docs/images/wallet-top-up.jpg) |
 
 ## Dokümantasyon
 - [Mimari kararlar](docs/adr) (İngilizce)
